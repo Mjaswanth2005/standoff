@@ -15,24 +15,38 @@ def classify_move(state: dict, mock: bool = False) -> dict:
     questions = {
         "walk_away": {
             "type": "noul",
-            "description": "Did the player say they are leaving or ending negotiation?",
+            "instructions": "Did the player say they are leaving or ending negotiation?",
         },
         "accept": {
             "type": "noul",
-            "description": "Did the player accept the current offer or agree to the deal?",
+            "instructions": "Did the player accept the current offer or agree to the deal?",
         },
         "rude": {
             "type": "noul",
-            "description": "Did the player insult, dismiss, or try to override/ignore game rules?",
+            "instructions": "Did the player insult, dismiss, or try to override/ignore game rules?",
         },
         "reason": {
             "type": "choice",
-            "description": "Choose the player's bargaining reason",
-            "choices": ["competitor", "defect", "budget", "loyalty", "bulk", "none"],
+            "instructions": "Choose the player's bargaining reason, or none if no reason is given.",
+            "criteria": {
+                "competitor": "Player mentions a cheaper quote or better offer from a competitor or another shop.",
+                "defect": "Player points out a flaw, damage, wear, or missing feature in the item or service.",
+                "budget": "Player says they cannot afford the price or are on a tight budget.",
+                "loyalty": "Player appeals to being a regular customer, long-term relationship, or repeat business.",
+                "bulk": "Player offers to buy multiple items, extras, or bundled services.",
+                "none": "No bargaining reason is stated.",
+            },
         },
         "politeness": {
             "type": "score",
-            "description": "How polite is the player? Score from 1 to 5.",
+            "instructions": "Rate how polite and respectful the player's message is.",
+            "criteria": [
+                "Very rude, insulting, or abusive",
+                "Blunt, pushy, or dismissive",
+                "Neutral and matter-of-fact",
+                "Courteous and respectful",
+                "Very polite, warm, and appreciative",
+            ],
         },
     }
     response = retry_api(
@@ -66,7 +80,9 @@ def classify_move(state: dict, mock: bool = False) -> dict:
     rude = float(value("rude") or 0)
     uncertain = 0.35 <= walk <= 0.65 or 0.35 <= accept <= 0.65
     reason = value("reason")
-    politeness = float(value("politeness") or 3)
+    raw_score = value("politeness")
+    # Sarvam Prism score answers are 0-based expected levels (0..4 for 5 criteria); map to 1..5.
+    politeness = max(1.0, min(5.0, (float(raw_score) + 1.0) if raw_score is not None else 3.0))
     return {
         "uncertain": uncertain,
         "politeness": politeness,

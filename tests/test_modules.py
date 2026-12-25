@@ -68,7 +68,7 @@ def test_referee_getattr_none_fallback(monkeypatch):
     ))
     res = referee.classify_move({"current_price": 2400, "seller_last_line": "hi", "player_said": "comp"}, mock=False)
     assert res["move"]["reason"] == "competitor"
-    assert res["politeness"] == 4.0
+    assert res["politeness"] == 5.0
     assert res["uncertain"] is False
 
 
