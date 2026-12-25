@@ -123,7 +123,7 @@ def _safe_speak(text: str, mood: str, speaker: str, mock: bool) -> Path | None:
         return None
     try:
         return speak(text, mood, speaker)
-    except (CreditLimitError, RuntimeError) as exc:
+    except Exception as exc:
         st.warning(f"Audio unavailable: {exc}")
         return None
 
@@ -286,7 +286,7 @@ if state["status"] == "playing":
                 st.rerun()
             except CreditLimitError as exc:
                 st.error(f"Credit limit reached: {exc}")
-            except RuntimeError as exc:
+            except Exception as exc:
                 st.error(f"Sarvam API error: {exc}")
 else:
     st.success("Deal reached!" if state["status"] == "deal" else "No deal")
