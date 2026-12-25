@@ -6,7 +6,7 @@ GOLDEN RULE: only src/engine.py (plain Python) changes a price or ends a game. N
 
 STACK: Python 3.10+, official `sarvamai` SDK (latest), Streamlit, PyYAML, python-dotenv, pytest. Plain YAML and CSV files, no database server.
 
-FILES: src/{client,engine,voice,ears,referee,actor}.py, app/play.py, scenarios/*.yaml, tests/, data/
+FILES: src/{client,engine,voice,ears,referee,actor,play_cli}.py, app/play.py, tools/{audition,summary}.py, scenarios/*.yaml, tests/, data/
 
 API FACTS
 - Auth: SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"])

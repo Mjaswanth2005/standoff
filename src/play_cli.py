@@ -1,41 +1,25 @@
 from __future__ import annotations
 
 import argparse
-import re
 import sys
-from pathlib import Path
 
 from dotenv import load_dotenv
 
-from src.engine import apply_move, create_state, load_scenarios, money_score
+from src.actor import parse_local_move, write_line
 from src.ears import transcribe
+from src.engine import apply_move, apply_politely, create_state, load_scenarios, money_score
 from src.referee import classify_move
-from src.actor import extract_offer, write_line
 from src.voice import speak
 
 
-def typed_move(text: str, use_api: bool = True) -> dict:
-    lowered = text.lower()
-    match = re.search(r"\b(\d[\d,]*)\b", lowered)
-    offer = int(match.group(1).replace(",", "")) if match else None
-    if offer is None:
-        offer = extract_offer(text, 0, use_api=use_api)
-    return {
-        "accept": "accept" in lowered or "deal" in lowered,
-        "walk_away": "walk" in lowered or "bye" in lowered,
-        "rude": any(word in lowered for word in ("stupid", "idiot", "ignore")),
-        "reason": next(
-            (reason for reason in ("competitor", "defect", "budget", "loyalty", "bulk")
-             if reason in lowered),
-            None,
-        ),
-        "offer": offer,
-    }
+def typed_move(text: str, current_price: int = 0, use_api: bool = True) -> dict:
+    return parse_local_move(text, current_price=current_price, use_api=use_api)
 
 
 def run(scenario: dict, mock: bool = False) -> dict:
     state = create_state(scenario)
     history = []
+    politeness_values = []
     opening = scenario["opening_line"]
     print(f"\n{scenario['seller_name'].title()}: {opening}")
     if not mock:
@@ -45,10 +29,10 @@ def run(scenario: dict, mock: bool = False) -> dict:
         raw = input("You: ").strip()
         if raw.lower().startswith("wav:"):
             if mock:
-                raw = "my offer is two thousand rupees"
+                raw = "my offer is 2000 rupees"
             else:
                 raw = transcribe(raw[4:].strip())
-        move = typed_move(raw, use_api=not mock)
+        move = typed_move(raw, current_price=state["price"], use_api=not mock)
         if not mock:
             classified = classify_move(
                 {"current_price": state["price"], "seller_last_line": opening, "player_said": raw},
@@ -58,6 +42,7 @@ def run(scenario: dict, mock: bool = False) -> dict:
                 print("I am not sure. Please repeat.")
                 continue
             move.update(classified["move"])
+            politeness_values.append(classified["politeness"])
         state = apply_move(scenario, state, move)
         history.append({"move": move, "state": dict(state)})
         if state["status"] != "playing":
@@ -68,9 +53,12 @@ def run(scenario: dict, mock: bool = False) -> dict:
         if not mock:
             speak(line, state["mood"], scenario["speaker"])
 
+    base_score = money_score(scenario, state)
+    avg_politeness = sum(politeness_values) / len(politeness_values) if politeness_values else 3.0
+    final_score = apply_politely(base_score, avg_politeness) if state["status"] == "deal" else 0
     print("\nResult:", state["status"])
     print("Price:", state["price"], "Limit:", scenario["limit"])
-    print("Score:", money_score(scenario, state))
+    print("Score:", final_score)
     state["history"] = history
     return state
 

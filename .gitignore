@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .cache/
 data/*.csv
+data/*.json
 *.pyc
 .streamlit/secrets.toml
 BULBUL_PRO_MODEL

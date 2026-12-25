@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import base64
+import io
+import wave
+from types import SimpleNamespace
+
+import pytest
+
+from src import actor, client, ears, play_cli, referee, voice
+from src.engine import load_scenarios
+
+
+def test_extract_offer_respects_context_and_hindi_words():
+    assert actor.extract_offer("90 rupees", 180, use_api=False) == 90
+    assert actor.extract_offer("2", 2400, use_api=False) == 2000
+    assert actor.extract_offer("saath", 180, use_api=False) == 60
+    assert actor.extract_offer("dedh hazaar", 2400, use_api=False) == 1500
+    assert actor.extract_offer("2 hazaar", 2400, use_api=False) == 2000
+
+
+def test_parse_local_move():
+    move = actor.parse_local_move("competitor quoted 1800", 2400, use_api=False)
+    assert move["reason"] == "competitor"
+    assert move["offer"] == 1800
+    assert move["accept"] is False
+
+
+def test_write_line_mock_devanagari_and_direction():
+    pay_line = actor.write_line({"direction": "pay_less", "item": "scooter"}, {"price": 2000, "mood": "stubborn"}, mock=True)
+    earn_line = actor.write_line({"direction": "earn_more", "item": "salary"}, {"price": 28000, "mood": "stubborn"}, mock=True)
+    assert "2000" in pay_line and "ले सकता" in pay_line
+    assert "28000" in earn_line and "दे सकते" in earn_line
+
+
+def test_write_line_comma_price_and_empty_number_fallback(monkeypatch):
+    class FakeResp:
+        def __init__(self, text):
+            self.choices = [SimpleNamespace(message=SimpleNamespace(content=text))]
+
+    monkeypatch.setattr(actor, "ensure_credit_limit", lambda *a, **kw: None)
+    monkeypatch.setattr(actor, "log_cost", lambda *a, **kw: None)
+    monkeypatch.setattr(actor, "get_client", lambda: SimpleNamespace(
+        chat=SimpleNamespace(completions_v2=lambda **kw: FakeResp("ये ₹2,200 की है।"))
+    ))
+    line = actor.write_line({"direction": "pay_less", "item": "jacket", "seller_name": "seller"}, {"price": 2200, "mood": "friendly"}, mock=False)
+    assert line == "ये ₹2,200 की है।"
+
+    monkeypatch.setattr(actor, "get_client", lambda: SimpleNamespace(
+        chat=SimpleNamespace(completions_v2=lambda **kw: FakeResp("कोई नंबर नहीं है।"))
+    ))
+    fallback = actor.write_line({"direction": "pay_less", "item": "jacket", "seller_name": "seller"}, {"price": 2200, "mood": "friendly"}, mock=False)
+    assert "2200" in fallback
+
+
+def test_referee_getattr_none_fallback(monkeypatch):
+    fake_answers = {
+        "walk_away": SimpleNamespace(noul=0.1, choice=None, score=None),
+        "accept": SimpleNamespace(noul=0.2, choice=None, score=None),
+        "rude": SimpleNamespace(noul=0.0, choice=None, score=None),
+        "reason": SimpleNamespace(noul=None, choice="competitor", score=None),
+        "politeness": SimpleNamespace(noul=None, choice=None, score=4),
+    }
+    monkeypatch.setattr(referee, "ensure_credit_limit", lambda *a, **kw: None)
+    monkeypatch.setattr(referee, "log_cost", lambda *a, **kw: None)
+    monkeypatch.setattr(referee, "get_client", lambda: SimpleNamespace(
+        decisions=SimpleNamespace(create=lambda **kw: SimpleNamespace(answers=fake_answers))
+    ))
+    res = referee.classify_move({"current_price": 2400, "seller_last_line": "hi", "player_said": "comp"}, mock=False)
+    assert res["move"]["reason"] == "competitor"
+    assert res["politeness"] == 4.0
+    assert res["uncertain"] is False
+
+
+def test_retry_api_402_and_429(monkeypatch):
+    monkeypatch.setattr(client.time, "sleep", lambda *_: None)
+    attempts = {"n": 0}
+
+    def flaky():
+        attempts["n"] += 1
+        if attempts["n"] < 2:
+            err = RuntimeError("429 rate limit")
+            err.status_code = 429
+            raise err
+        return "ok"
+
+    assert client.retry_api(flaky) == "ok"
+
+    def no_credits():
+        err = RuntimeError("402 payment required")
+        err.status_code = 402
+        raise err
+
+    with pytest.raises(client.CreditLimitError):
+        client.retry_api(no_credits)
+
+
+def test_ears_reopens_file_on_retry(tmp_path, monkeypatch):
+    wav_path = tmp_path / "sample.wav"
+    with wave.open(str(wav_path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * 8000)  # 1 second
+
+    reads = []
+
+    def fake_transcribe(file, model, mode):
+        data = file.read()
+        reads.append(len(data))
+        if len(reads) == 1:
+            err = RuntimeError("503 unavailable")
+            err.status_code = 503
+            raise err
+        return SimpleNamespace(transcript="hello 1800")
+
+    monkeypatch.setattr(client.time, "sleep", lambda *_: None)
+    monkeypatch.setattr(ears, "ensure_credit_limit", lambda *a, **kw: None)
+    monkeypatch.setattr(ears, "log_cost", lambda *a, **kw: None)
+    monkeypatch.setattr(ears, "get_client", lambda: SimpleNamespace(
+        speech_to_text=SimpleNamespace(transcribe=fake_transcribe)
+    ))
+
+    assert ears.transcribe(wav_path) == "hello 1800"
+    assert len(reads) == 2 and reads[0] == reads[1] and reads[0] > 0
+
+
+def test_voice_decodes_base64_list_chunks(tmp_path, monkeypatch):
+    chunk1 = base64.b64encode(b"ID3").decode("ascii")
+    chunk2 = base64.b64encode(b"AUDIO").decode("ascii")
+    out_file = tmp_path / "tts.mp3"
+
+    monkeypatch.setattr(voice, "speech_cache_path", lambda *a, **kw: out_file)
+    monkeypatch.setattr(voice, "ensure_credit_limit", lambda *a, **kw: None)
+    monkeypatch.setattr(voice, "log_cost", lambda *a, **kw: None)
+    monkeypatch.setattr(voice, "get_client", lambda: SimpleNamespace(
+        text_to_speech=SimpleNamespace(convert=lambda **kw: SimpleNamespace(audios=[chunk1, chunk2]))
+    ))
+
+    path = voice.speak("नमस्ते", "friendly", "shubh_hi_customer")
+    assert path.read_bytes() == b"ID3AUDIO"
+
+
+def test_play_cli_mock_all_five_scenarios(monkeypatch):
+    scenarios = load_scenarios()
+    assert len(scenarios) == 5
+    for scenario in scenarios.values():
+        inputs = iter(["competitor", "accept"])
+        monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+        state = play_cli.run(scenario, mock=True)
+        assert state["status"] == "deal"

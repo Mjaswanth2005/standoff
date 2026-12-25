@@ -7,5 +7,5 @@ opening_price: 2200
 limit: 1500
 step: 100
 max_turns: 8
-opening_line: "Ye jacket ₹2,200 ki hai."
+opening_line: "ये jacket ₹2,200 की है।"
 speaker: aparna_hi_customer

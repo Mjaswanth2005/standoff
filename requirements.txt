@@ -2,5 +2,4 @@ sarvamai
 streamlit
 pyyaml
 python-dotenv
-pandas
 pytest

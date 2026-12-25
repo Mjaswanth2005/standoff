@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import os
+from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -9,13 +11,15 @@ import yaml
 from src.client import ensure_credit_limit, estimate_credits, get_client, log_cost, retry_api, speech_cache_path
 
 
+@lru_cache(maxsize=1)
 def moods() -> dict:
     with open("scenarios/moods.yaml", "r", encoding="utf-8") as handle:
         return yaml.safe_load(handle)
 
 
 def speak(text: str, mood: str, speaker: str) -> Path:
-    mood_settings = moods().get(mood, moods()["friendly"])
+    all_moods = moods()
+    mood_settings = all_moods.get(mood, all_moods["friendly"])
     model = os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash"
     if os.getenv("BULBUL_PRO_SPEAKER"):
         speaker = os.getenv("BULBUL_PRO_SPEAKER")
@@ -42,14 +46,14 @@ def speak(text: str, mood: str, speaker: str) -> Path:
     )
     audio = getattr(response, "audios", None)
     if isinstance(audio, list):
-        audio = "".join(str(part) for part in audio)
+        audio_bytes = b"".join(base64.b64decode(str(part)) for part in audio)
     elif isinstance(audio, str):
-        pass
+        audio_bytes = base64.b64decode(audio)
     else:
         raise RuntimeError("Sarvam TTS returned no audio")
-    path.write_bytes(base64.b64decode(audio))
+    path.write_bytes(audio_bytes)
     log_cost({
-        "timestamp": __import__("datetime").datetime.now().isoformat(timespec="seconds"),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
         "use": f"tts:{mood}:{model}",
         "estimated_credits": estimate_credits(text=text),
     })

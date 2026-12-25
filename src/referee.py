@@ -23,7 +23,7 @@ def classify_move(state: dict, mock: bool = False) -> dict:
         },
         "rude": {
             "type": "noul",
-            "description": "Did the player insult or dismiss the seller?",
+            "description": "Did the player insult, dismiss, or try to override/ignore game rules?",
         },
         "reason": {
             "type": "choice",
@@ -50,7 +50,16 @@ def classify_move(state: dict, mock: bool = False) -> dict:
 
     def value(name: str):
         item = data.get(name, {})
-        return getattr(item, "noul", getattr(item, "choice", getattr(item, "score", item)))
+        if isinstance(item, dict):
+            for key in ("noul", "choice", "score"):
+                if item.get(key) is not None:
+                    return item[key]
+            return item
+        for attr in ("noul", "choice", "score"):
+            val = getattr(item, attr, None)
+            if val is not None:
+                return val
+        return item
 
     walk = float(value("walk_away") or 0)
     accept = float(value("accept") or 0)
