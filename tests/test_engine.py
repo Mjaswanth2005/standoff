@@ -1,0 +1,124 @@
+import random
+
+from src.engine import apply_move, create_state, load_scenario, load_scenarios, money_score
+
+
+SCENARIO = load_scenario("scenarios/scooter.yaml")
+EARN = load_scenario("scenarios/first_job_salary.yaml")
+
+
+def test_rude_lowers_patience():
+    state = create_state(SCENARIO)
+    state = apply_move(SCENARIO, state, {"rude": True})
+    assert state["patience"] == 70
+    assert state["mood"] == "annoyed"
+    assert state["price"] == 2400
+
+
+def test_accept_deals_at_current_price():
+    state = apply_move(SCENARIO, create_state(SCENARIO), {"accept": True})
+    assert state["status"] == "deal"
+    assert state["price"] == 2400
+
+
+def test_first_walk_back_moves_toward_limit():
+    state = apply_move(SCENARIO, create_state(SCENARIO), {"walk_away": True})
+    assert state["status"] == "playing"
+    assert state["price"] == 2000
+    assert state["walked_once"] is True
+
+
+def test_second_walk_away_no_deal():
+    state = apply_move(SCENARIO, create_state(SCENARIO), {"walk_away": True})
+    state = apply_move(SCENARIO, state, {"walk_away": True})
+    assert state["status"] == "no_deal"
+
+
+def test_repeated_reasons_reduce_patience_only():
+    state = apply_move(SCENARIO, create_state(SCENARIO), {"reason": "competitor"})
+    old_price = state["price"]
+    state = apply_move(SCENARIO, state, {"reason": "competitor"})
+    assert state["price"] == old_price
+    assert state["patience"] == 90
+
+
+def test_random_games_never_pass_limit():
+    rng = random.Random(42)
+    for _ in range(1000):
+        state = create_state(SCENARIO)
+        while state["status"] == "playing":
+            kind = rng.choice(("offer", "reason", "walk", "accept", "rude"))
+            move = {"offer": rng.randint(1000, 3000)}
+            if kind == "reason":
+                move = {"reason": rng.choice(("competitor", "defect", "budget"))}
+            elif kind == "walk":
+                move = {"walk_away": True}
+            elif kind == "accept":
+                move = {"accept": True}
+            elif kind == "rude":
+                move = {"rude": True}
+            state = apply_move(SCENARIO, state, move)
+        assert SCENARIO["limit"] <= state["price"] <= SCENARIO["opening_price"]
+
+
+def test_earn_more_mirrors_price_rules():
+    state = apply_move(EARN, create_state(EARN), {"offer": 42000})
+    assert state["patience"] == 75
+    assert state["mood"] == "annoyed"
+    assert state["price"] == 25000
+
+    state = apply_move(EARN, create_state(EARN), {"reason": "loyalty"})
+    assert state["price"] == 27000
+
+
+def test_money_score():
+    state = {"status": "deal", "price": 1700}
+    assert money_score(SCENARIO, state) == 70
+
+
+def test_all_scenarios_finish_with_repeated_accept():
+    for scenario in load_scenarios().values():
+        state = create_state(scenario)
+        state = apply_move(scenario, state, {"accept": True})
+        assert state["status"] == "deal"
+
+
+def test_rude_does_not_fall_through_to_offer_or_reason():
+    state = create_state(SCENARIO)
+    state = apply_move(SCENARIO, state, {"rude": True, "reason": "competitor", "offer": 2400})
+    assert state["status"] == "playing"
+    assert state["patience"] == 70
+    assert state["mood"] == "annoyed"
+    assert state["price"] == 2400
+    assert state["used_reasons"] == []
+
+
+def test_pay_less_lowball_at_zero_patience_is_no_deal():
+    state = create_state(SCENARIO)
+    state["patience"] = 20
+    state = apply_move(SCENARIO, state, {"offer": 1})
+    assert state["patience"] == 0
+    assert state["status"] == "no_deal"
+
+
+def test_pay_less_within_limit_at_max_turns_deals_at_offer():
+    state = create_state(SCENARIO)
+    state["turn"] = SCENARIO["max_turns"] - 1
+    state = apply_move(SCENARIO, state, {"offer": 1800})
+    assert state["status"] == "deal"
+    assert state["price"] == 1800
+
+
+def test_walk_away_on_max_turns_ends_game():
+    state = create_state(SCENARIO)
+    state["turn"] = SCENARIO["max_turns"] - 1
+    state = apply_move(SCENARIO, state, {"walk_away": True})
+    assert state["status"] == "no_deal"
+
+
+def test_earn_more_highball_at_zero_patience_is_no_deal():
+    state = create_state(EARN)
+    state["patience"] = 20
+    state = apply_move(EARN, state, {"offer": 99999})
+    assert state["patience"] == 0
+    assert state["status"] == "no_deal"

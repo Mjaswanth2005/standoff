@@ -1,0 +1,11 @@
+id: house_rent
+title: House rent
+seller_name: landlord
+item: one-room house
+direction: pay_less
+opening_price: 15000
+limit: 12500
+step: 500
+max_turns: 8
+opening_line: "Rent ₹15,000 per month."
+speaker: aparna_hi_customer

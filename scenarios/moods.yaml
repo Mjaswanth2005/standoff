@@ -1,0 +1,20 @@
+friendly:
+  pace: 1.05
+  pitch: 0.05
+  temperature: 0.35
+stubborn:
+  pace: 0.90
+  pitch: -0.05
+  temperature: 0.55
+annoyed:
+  pace: 1.15
+  pitch: -0.10
+  temperature: 0.75
+worried:
+  pace: 1.00
+  pitch: 0.10
+  temperature: 0.45
+pleased:
+  pace: 1.05
+  pitch: 0.08
+  temperature: 0.30

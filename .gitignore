@@ -1,0 +1,11 @@
+.env
+__pycache__/
+.pytest_cache/
+.cache/
+data/*.csv
+*.pyc
+.streamlit/secrets.toml
+BULBUL_PRO_MODEL
+BULBUL_PRO_SPEAKER
+*.wav
+*.mp3

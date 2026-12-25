@@ -1,0 +1,11 @@
+id: first_job_salary
+title: First-job salary
+seller_name: hiring manager
+item: entry-level role
+direction: earn_more
+opening_price: 25000
+limit: 32000
+step: 500
+max_turns: 8
+opening_line: "We can offer ₹25,000 per month."
+speaker: aparna_hi_customer

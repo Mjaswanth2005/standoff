@@ -1,0 +1,11 @@
+id: scooter
+title: Scooter repair
+seller_name: mechanic
+item: Full service and brake pads
+direction: pay_less
+opening_price: 2400
+limit: 1700
+step: 100
+max_turns: 8
+opening_line: "Full service और brake pads का ₹2,400 लगेगा।"
+speaker: shubh_hi_customer
