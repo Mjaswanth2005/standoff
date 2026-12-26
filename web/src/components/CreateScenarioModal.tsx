@@ -243,7 +243,7 @@ export function CreateScenarioModal({
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-gradient-to-r from-[#F2542D] to-[#EA580C] px-5 py-2 text-xs font-semibold text-white shadow-[0_8px_20px_rgba(242,84,45,0.3)] hover:brightness-110"
+              className="rounded-xl bg-[#E8FF47] px-5 py-2 text-xs font-bold text-[#0B0C0E] shadow-[0_6px_22px_rgba(232,255,71,0.28)] transition hover:brightness-95"
             >
               Start Practice Round
             </button>

@@ -76,15 +76,15 @@ export function ScenarioSidebar({
           })}
         </div>
 
-        <div className="border-t border-[#222226] p-3">
+        <div className="border-t border-[#222328] p-3">
           <button
             type="button"
             disabled={busy}
             onClick={onOpenCreate}
-            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition ${
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition ${
               isCustomActive
-                ? "border-white bg-white text-[#111113]"
-                : "border-[#2E2E32] bg-[#1C1C20] text-zinc-100 hover:border-white/30 hover:bg-[#242429]"
+                ? "border-[#E8FF47] bg-[#E8FF47] text-[#0B0C0E]"
+                : "border-[#2E3038] bg-[#16171C] text-zinc-100 hover:border-[#E8FF47]/60 hover:text-[#E8FF47]"
             }`}
           >
             <Plus className="h-3.5 w-3.5" />

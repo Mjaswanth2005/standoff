@@ -9,10 +9,12 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "border-beam": "^1.4.1",
     "lucide-react": "^0.511.0",
     "next": "^15.3.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "thinking-orbs": "^0.3.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",

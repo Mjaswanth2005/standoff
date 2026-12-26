@@ -254,7 +254,7 @@ export function ReportCard({
         <button
           type="button"
           onClick={onPlayAgain}
-          className="flex items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-semibold text-[#111113] transition hover:bg-zinc-200"
+          className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8FF47] py-2.5 text-xs font-bold text-[#0B0C0E] transition hover:brightness-95"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Play Again

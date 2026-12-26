@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BorderBeam } from "border-beam";
 import {
   ArrowUp,
   Check,
@@ -19,8 +20,10 @@ import {
   Trophy,
   X,
 } from "lucide-react";
+import { ThinkingOrb } from "thinking-orbs";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { CreateScenarioModal } from "@/components/CreateScenarioModal";
+import { EnergyMeshCanvas } from "@/components/EnergyMeshCanvas";
 import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
 import { NegotiationFeed } from "@/components/NegotiationFeed";
 import { ReportCard } from "@/components/ReportCard";
@@ -414,8 +417,17 @@ export default function HomePage() {
   const starters =
     activeScenario?.direction === "earn_more" ? EARN_MORE_STARTERS : PAY_LESS_STARTERS;
 
+  // Radial Complication Ring math (recent.design inspiration)
+  const ringR = 20;
+  const ringCirc = 2 * Math.PI * ringR;
+  const ringOffset = ringCirc * (1 - Math.max(0, Math.min(100, patience)) / 100);
+
+  // One dominant BorderBeam per viewport (beam-glow-states guardrail)
+  const passageBeamActive = busy || isSpeaking;
+  const micBeamActive = recording && !passageBeamActive;
+
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-[#111113] text-zinc-100">
+    <div className="bg-dot-matrix min-h-screen w-full overflow-x-hidden text-zinc-100">
       <CreateScenarioModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -428,25 +440,55 @@ export default function HomePage() {
         }}
       />
 
-      {/* Full-Bleed Top Navigation Bar (100vw, hairline bottom border) */}
-      <header className="sticky top-0 z-30 w-full border-b border-[#222226] bg-[#111113]/95 backdrop-blur-xl">
+      {/* Full-Bleed Top Studio Header */}
+      <header className="sticky top-0 z-30 w-full border-b border-[#222328] bg-[#0B0C0E]/92 backdrop-blur-xl">
         <div className="flex w-full items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-sm font-bold text-[#111113]">
+            <div className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E8FF47] text-sm font-bold text-[#0B0C0E]">
               S
             </div>
             <div className="flex items-baseline gap-2.5">
               <h1 className="font-display text-lg font-bold tracking-tight text-white">Standoff</h1>
-              <span className="hidden text-xs text-zinc-500 sm:inline">Voice Bargaining Studio</span>
+              <span className="hidden font-mono-num text-[11px] uppercase tracking-widest text-zinc-500 sm:inline">
+                Voice Bargaining Studio
+              </span>
             </div>
           </div>
 
-          <div className="hidden items-center gap-3 rounded-full border border-[#2E2E32] bg-[#18181B] px-4 py-1 font-mono-num text-[11px] text-zinc-300 md:flex">
-            <span className="text-zinc-200">{activeScenario?.title ?? "Loading..."}</span>
-            <span className="text-zinc-600">·</span>
-            <span>Turn {turn}/{maxTurns}</span>
-            <span className="text-zinc-600">·</span>
-            <span style={{ color: patienceColor }}>Patience {patience}%</span>
+          {/* Center Live Link Pill (collectui.com green-dot presence + thinking-orbs inline activity) */}
+          <div
+            role="status"
+            aria-live="polite"
+            className="hidden items-center gap-2.5 rounded-full border border-[#2E3038] bg-[#131418] px-3.5 py-1 font-mono-num text-[11px] text-zinc-300 md:flex"
+          >
+            {recording ? (
+              <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
+            ) : busy ? (
+              <ThinkingOrb state="solving" size={20} theme="dark" aria-hidden="true" />
+            ) : isSpeaking ? (
+              <ThinkingOrb state="composing" size={20} theme="dark" aria-hidden="true" />
+            ) : (
+              <span
+                className={`h-2 w-2 rounded-full ${mock ? "bg-zinc-400" : "bg-emerald-400 animate-pulse"}`}
+              />
+            )}
+            <span>
+              {recording
+                ? "Listening…"
+                : busy
+                ? "Evaluating…"
+                : isSpeaking
+                ? "Speaking…"
+                : mock
+                ? "Practice · Local"
+                : "Live · Sarvam AI"}
+            </span>
+            <span className="text-zinc-600">|</span>
+            <span className="text-zinc-200">{activeScenario?.title ?? "Loading"}</span>
+            <span className="text-zinc-600">|</span>
+            <span>
+              T{turn}/{maxTurns}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -465,7 +507,7 @@ export default function HomePage() {
                 }}
                 className={`font-mono-num rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition ${
                   mock
-                    ? "border-[#2E2E32] bg-[#1C1C20] text-zinc-300 hover:bg-[#242429]"
+                    ? "border-[#2E3038] bg-[#16171C] text-zinc-300 hover:bg-[#1E2027]"
                     : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
                 }`}
               >
@@ -475,7 +517,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => shareScenarioLink()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-[#242429]"
+              className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-[#1E2027]"
             >
               {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
               <span className="hidden sm:inline">{copiedLink ? "Copied" : "Share"}</span>
@@ -492,7 +534,7 @@ export default function HomePage() {
                 })
               }
               title="Restart round"
-              className="flex items-center gap-1.5 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-[#242429] disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-[#1E2027] disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Reset</span>
@@ -501,7 +543,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setShowAdmin((v) => !v)}
-                className="rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-[#242429]"
+                className="rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-[#1E2027]"
               >
                 CSV
               </button>
@@ -511,7 +553,7 @@ export default function HomePage() {
       </header>
 
       {downloadEnabled && showAdmin && (
-        <div className="w-full border-b border-[#222226] bg-[#18181B] px-4 py-3 sm:px-6">
+        <div className="w-full border-b border-[#222328] bg-[#131418] px-4 py-3 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-1 flex-wrap items-center gap-2">
               <input
@@ -519,19 +561,19 @@ export default function HomePage() {
                 value={downloadPassword}
                 onChange={(e) => setDownloadPassword(e.target.value)}
                 placeholder="Admin download password"
-                className="min-w-[200px] flex-1 rounded-lg border border-[#2E2E32] bg-[#111113] px-3 py-1.5 text-xs text-white focus:border-white/40 focus:outline-none sm:max-w-xs"
+                className="min-w-[200px] flex-1 rounded-lg border border-[#2E3038] bg-[#0B0C0E] px-3 py-1.5 text-xs text-white focus:border-white/40 focus:outline-none sm:max-w-xs"
               />
               <button
                 type="button"
                 onClick={() => downloadCsv("scores")}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#242429]"
+                className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1E2027]"
               >
                 <Download className="h-3.5 w-3.5" /> scores.csv
               </button>
               <button
                 type="button"
                 onClick={() => downloadCsv("feedback")}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#242429]"
+                className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1E2027]"
               >
                 <Download className="h-3.5 w-3.5" /> feedback.csv
               </button>
@@ -549,10 +591,10 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Edge-to-Edge 3-Pane Split Workspace (100vw, continuous 1px hairlines) */}
+      {/* Full-Viewport 100vw Edge-to-Edge 3-Pane Split */}
       <main className="flex min-h-[calc(100vh-57px)] w-full flex-col lg:flex-row">
         {/* Mobile Scenario Switcher + Create Custom */}
-        <div className="flex gap-2 border-b border-[#222226] p-3 lg:hidden">
+        <div className="flex gap-2 border-b border-[#222328] bg-[#0B0C0E] p-3 lg:hidden">
           <div className="relative flex-1">
             <select
               aria-label="Choose scenario"
@@ -566,15 +608,15 @@ export default function HomePage() {
                 setSelectedId(nextId);
                 startRound({ scenarioId: nextId, target: targetPrice, useMock: mock });
               }}
-              className="w-full appearance-none rounded-lg border border-[#2E2E32] bg-[#18181B] px-3 py-2 pr-8 text-sm font-medium text-white focus:outline-none"
+              className="w-full appearance-none rounded-lg border border-[#2E3038] bg-[#131418] px-3 py-2 pr-8 text-sm font-medium text-white focus:outline-none"
             >
               {customConfig && (
-                <option value="__custom__" className="bg-[#18181B] text-white">
+                <option value="__custom__" className="bg-[#131418] text-white">
                   {customConfig.title} · ₹{customConfig.opening_price.toLocaleString("en-IN")}
                 </option>
               )}
               {scenarios.map((s) => (
-                <option key={s.id} value={s.id} className="bg-[#18181B] text-white">
+                <option key={s.id} value={s.id} className="bg-[#131418] text-white">
                   {s.title} · ₹{s.opening_price.toLocaleString("en-IN")}
                 </option>
               ))}
@@ -585,14 +627,14 @@ export default function HomePage() {
             type="button"
             disabled={busy}
             onClick={() => setCreateOpen(true)}
-            className="flex shrink-0 items-center gap-1 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#111113]"
+            className="flex shrink-0 items-center gap-1 rounded-lg bg-[#E8FF47] px-3 py-2 text-xs font-bold text-[#0B0C0E]"
           >
             <Plus className="h-3.5 w-3.5" /> Custom
           </button>
         </div>
 
-        {/* LEFT RAIL: Fixed width, flush to left viewport edge */}
-        <div className="hidden shrink-0 border-r border-[#222226] lg:block lg:w-[290px] xl:w-[320px]">
+        {/* LEFT RAIL */}
+        <div className="hidden shrink-0 border-r border-[#222328] bg-[#0B0C0E]/90 lg:block lg:w-[290px] xl:w-[320px]">
           <ScenarioSidebar
             scenarios={scenarios}
             selectedId={selectedId}
@@ -608,18 +650,20 @@ export default function HomePage() {
           />
         </div>
 
-        {/* CENTER FLUID ARENA: Expands 1fr to fill all middle width */}
-        <section
-          className="order-1 flex min-w-0 flex-1 flex-col justify-between transition-all duration-500 lg:order-2"
-          style={{
-            background: `radial-gradient(640px 300px at 50% 0%, ${moodTheme.glow}, transparent 75%)`,
-          }}
-        >
-          <div className="space-y-4 p-4 sm:p-6">
+        {/* CENTER FLUID ARENA (with 3D Energy Mesh backdrop) */}
+        <section className="order-1 relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden lg:order-2">
+          <EnergyMeshCanvas
+            mood={mood}
+            micLevel={micLevel}
+            isSpeaking={isSpeaking}
+            isWorking={busy}
+          />
+
+          <div className="relative z-10 space-y-4 p-4 sm:p-6">
             {friendChallenge && (
-              <div className="flex items-center justify-between rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+              <div className="flex items-center justify-between rounded-xl border border-[#E8FF47]/35 bg-[#E8FF47]/10 px-4 py-2.5 text-xs text-[#E8FF47]">
                 <span className="flex items-center gap-2 font-medium">
-                  <Trophy className="h-4 w-4 text-amber-300" />
+                  <Trophy className="h-4 w-4" />
                   Challenge from <strong>{friendChallenge.name}</strong>: Beat {friendChallenge.score}/100!
                 </span>
               </div>
@@ -627,7 +671,7 @@ export default function HomePage() {
 
             {/* 01 Live Stage Panel */}
             {activeScenario && gameState && (
-              <div className="rounded-2xl border border-[#222226] bg-[#18181B]/90 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="rounded-2xl border border-[#222328] bg-[#131418]/82 p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <MoodOrb
@@ -635,6 +679,7 @@ export default function HomePage() {
                       activeLevel={micLevel}
                       isSpeaking={isSpeaking}
                       isWorking={busy}
+                      isRecording={recording}
                     />
                     <div>
                       <div className="font-mono-num text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
@@ -655,12 +700,12 @@ export default function HomePage() {
                       borderColor: moodTheme.border,
                     }}
                   >
-                    {busy ? "Evaluating..." : moodTheme.label}
+                    {recording ? "Listening…" : busy ? "Solving…" : moodTheme.label}
                   </span>
                 </div>
 
                 <div className="mt-5 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-[#222226] bg-[#111113] p-4">
+                  <div className="rounded-xl border border-[#222328] bg-[#0B0C0E]/85 p-4">
                     <div className="font-mono-num text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
                       Counter-Offer
                     </div>
@@ -671,7 +716,7 @@ export default function HomePage() {
                       className={`font-mono-num mt-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                         diff > 0
                           ? "bg-emerald-500/15 text-emerald-300"
-                          : "bg-[#1C1C20] text-zinc-400"
+                          : "bg-[#16171C] text-zinc-400"
                       }`}
                     >
                       {diff > 0
@@ -682,22 +727,40 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  <div className="rounded-xl border border-[#222226] bg-[#111113] p-4">
-                    <div className="font-mono-num text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
-                      Patience & Turns
-                    </div>
-                    <div className="mt-1 flex items-baseline justify-between">
-                      <span className="font-mono-num text-3xl font-bold text-white">{patience}%</span>
-                      <span className="font-mono-num text-xs text-zinc-400">
+                  {/* Radial Complication Ring (recent.design inspiration) */}
+                  <div className="flex items-center justify-between rounded-xl border border-[#222328] bg-[#0B0C0E]/85 p-4">
+                    <div>
+                      <div className="font-mono-num text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
+                        Patience
+                      </div>
+                      <div className="font-mono-num mt-1 text-3xl font-bold text-white">
+                        {patience}%
+                      </div>
+                      <div className="font-mono-num mt-1 text-xs text-zinc-400">
                         Turn {turn}/{maxTurns}
-                      </span>
+                      </div>
                     </div>
-                    <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-[#222226]">
-                      <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${patience}%`, backgroundColor: patienceColor }}
+                    <svg className="h-14 w-14 shrink-0 -rotate-90" viewBox="0 0 52 52">
+                      <circle
+                        cx="26"
+                        cy="26"
+                        r={ringR}
+                        fill="none"
+                        stroke="#222328"
+                        strokeWidth="4.5"
                       />
-                    </div>
+                      <circle
+                        cx="26"
+                        cy="26"
+                        r={ringR}
+                        fill="none"
+                        stroke={patienceColor}
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCirc}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
                   </div>
                 </div>
 
@@ -716,9 +779,9 @@ export default function HomePage() {
                         useMock: mock,
                       });
                     }}
-                    className="mt-3 flex items-center gap-2 rounded-xl border border-[#222226] bg-[#111113] px-3 py-2 text-xs"
+                    className="mt-3 flex items-center gap-2 rounded-xl border border-[#222328] bg-[#0B0C0E]/85 px-3 py-2 text-xs"
                   >
-                    <Target className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <Target className="h-3.5 w-3.5 shrink-0 text-[#E8FF47]" />
                     <input
                       type="number"
                       min={1}
@@ -730,68 +793,75 @@ export default function HomePage() {
                     <button
                       type="submit"
                       disabled={busy}
-                      className="shrink-0 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-[#242429]"
+                      className="shrink-0 rounded-lg border border-[#2E3038] bg-[#16171C] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-[#1E2027]"
                     >
                       {targetPrice ? "Update" : "Set"}
                     </button>
                   </form>
                 )}
                 {turn > 0 && targetPrice && (
-                  <div className="mt-3 flex items-center gap-1.5 font-mono-num text-[11px] text-amber-300">
+                  <div className="mt-3 flex items-center gap-1.5 font-mono-num text-[11px] text-[#E8FF47]">
                     <Target className="h-3.5 w-3.5" /> Your Target: ₹{targetPrice.toLocaleString("en-IN")}
                   </div>
                 )}
               </div>
             )}
 
-            {/* 02 Seller Passage Card (with pixel shimmer when evaluating) */}
+            {/* 02 Seller Passage Card with MengTo BorderBeam */}
             {activeScenario && gameState && (
-              <div className="rounded-2xl border border-[#222226] bg-[#18181B] p-5">
-                <div className="flex items-center justify-between font-mono-num text-[11px] font-semibold uppercase tracking-widest">
-                  <span className="text-zinc-400">
-                    {activeScenario.seller_name} says
-                  </span>
-                  <span style={{ color: moodTheme.accent }}>{moodTheme.label}</span>
-                </div>
-
-                {busy ? (
-                  <div className="mt-3 grid grid-cols-12 gap-1.5 py-2" aria-label="Evaluating move">
-                    {Array.from({ length: 24 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className="pixel-shimmer h-2 rounded-sm bg-zinc-700"
-                        style={{ animationDelay: `${(i % 6) * 110}ms` }}
-                      />
-                    ))}
+              <BorderBeam
+                size="pulse-inner"
+                colorVariant={moodTheme.beamVariant}
+                theme="dark"
+                strength={0.6}
+                duration={2.6}
+                borderRadius={16}
+                active={passageBeamActive}
+                className="block w-full"
+              >
+                <div
+                  aria-busy={busy}
+                  className="w-full rounded-2xl border border-[#222328] bg-[#131418]/90 p-5 backdrop-blur-md"
+                >
+                  <div className="flex items-center justify-between font-mono-num text-[11px] font-semibold uppercase tracking-widest">
+                    <span className="text-zinc-400">{activeScenario.seller_name} says</span>
+                    <span style={{ color: moodTheme.accent }}>{moodTheme.label}</span>
                   </div>
-                ) : (
-                  <p className="mt-2.5 text-lg font-medium leading-relaxed text-zinc-50">
-                    {sellerLine}
-                  </p>
-                )}
 
-                <AudioPlayer src={audioUrl} accent={moodTheme.accent} onPlayingChange={setIsSpeaking} />
-                {audioWarning && (
-                  <p className="mt-2 text-xs text-amber-300/90">Audio unavailable: {audioWarning}</p>
-                )}
-              </div>
+                  {busy ? (
+                    <div className="mt-3 flex items-center gap-2.5 py-2 text-xs text-zinc-400">
+                      <ThinkingOrb state="solving" size={20} theme="dark" aria-hidden="true" />
+                      <span>Evaluating counter-offer…</span>
+                    </div>
+                  ) : (
+                    <p className="mt-2.5 text-lg font-medium leading-relaxed text-zinc-50">
+                      {sellerLine}
+                    </p>
+                  )}
+
+                  <AudioPlayer src={audioUrl} accent={moodTheme.accent} onPlayingChange={setIsSpeaking} />
+                  {audioWarning && (
+                    <p className="mt-2 text-xs text-amber-300/90">Audio unavailable: {audioWarning}</p>
+                  )}
+                </div>
+              </BorderBeam>
             )}
 
             {history.length > 0 && audioUrl && !feedbackSentTurns[history.length] && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#222226] bg-[#18181B] px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#222328] bg-[#131418]/90 px-3.5 py-2.5">
                 <span className="text-xs text-zinc-400">Did that voice sound convincing?</span>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => sendFeedback(history.length, true)}
-                    className="flex items-center gap-1 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-2.5 py-1 text-xs text-zinc-200 hover:border-emerald-400/40 hover:text-emerald-300"
+                    className="flex items-center gap-1 rounded-lg border border-[#2E3038] bg-[#16171C] px-2.5 py-1 text-xs text-zinc-200 hover:border-emerald-400/40 hover:text-emerald-300"
                   >
                     <ThumbsUp className="h-3.5 w-3.5" /> Yes
                   </button>
                   <button
                     type="button"
                     onClick={() => sendFeedback(history.length, false)}
-                    className="flex items-center gap-1 rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-2.5 py-1 text-xs text-zinc-200 hover:border-red-400/40 hover:text-red-300"
+                    className="flex items-center gap-1 rounded-lg border border-[#2E3038] bg-[#16171C] px-2.5 py-1 text-xs text-zinc-200 hover:border-red-400/40 hover:text-red-300"
                   >
                     <ThumbsDown className="h-3.5 w-3.5" /> No
                   </button>
@@ -829,28 +899,25 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* 03 Pinned Bottom Capsule Voice & Prompt Bar (beautifului.dev #11 + #04 Approval CTAs) */}
+          {/* 03 Pinned Bottom Capsule Voice & Prompt Bar */}
           {gameState?.status === "playing" && (
-            <div className="border-t border-[#222226] bg-[#111113]/95 p-4 sm:px-6">
+            <div className="relative z-10 border-t border-[#222328] bg-[#0B0C0E]/92 p-4 backdrop-blur-xl sm:px-6">
               <div className="space-y-3">
-                {/* Quick Tactic Starters */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {starters.map((t) => (
-                      <button
-                        key={t.label}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setHeardText("");
-                          setTypedText(t.text);
-                        }}
-                        className="rounded-lg border border-[#2E2E32] bg-[#1C1C20] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/30 hover:text-white"
-                      >
-                        + {t.label}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {starters.map((t) => (
+                    <button
+                      key={t.label}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setHeardText("");
+                        setTypedText(t.text);
+                      }}
+                      className="rounded-lg border border-[#2E3038] bg-[#131418] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/30 hover:text-white"
+                    >
+                      + {t.label}
+                    </button>
+                  ))}
                 </div>
 
                 {heardText && (
@@ -870,73 +937,90 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {/* Unified Capsule Prompt + Mic Bar */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    submitTurn();
-                  }}
-                  className="flex flex-col gap-2.5 rounded-2xl border border-[#2C2C30] bg-[#18181B] p-2.5"
+                <BorderBeam
+                  size="line"
+                  colorVariant="sunset"
+                  theme="dark"
+                  strength={0.6}
+                  borderRadius={16}
+                  active={micBeamActive}
+                  className="block w-full"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={toggleRecording}
-                      disabled={busy && !recording}
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
-                        recording
-                          ? "bg-red-500 text-white shadow-[0_0_20px_rgba(239,68,68,0.55)]"
-                          : "border border-[#2E2E32] bg-[#222226] text-zinc-100 hover:bg-[#2E2E32]"
-                      }`}
-                      aria-label={recording ? "Stop recording" : "Start voice recording"}
-                    >
-                      {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
-                    </button>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      submitTurn();
+                    }}
+                    className="flex w-full flex-col gap-2.5 rounded-2xl border border-[#2E3038] bg-[#131418] p-2.5"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={toggleRecording}
+                        disabled={busy && !recording}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
+                          recording
+                            ? "bg-red-500 text-white shadow-[0_0_20px_rgba(239,68,68,0.55)]"
+                            : "border border-[#2E3038] bg-[#1B1C22] text-zinc-100 hover:bg-[#24262E]"
+                        }`}
+                        aria-label={recording ? "Stop recording" : "Start voice recording"}
+                      >
+                        {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
+                      </button>
 
-                    {recording ? (
-                      <div className="flex flex-1 items-center gap-2 px-1">
-                        <div className="flex flex-1 items-center gap-1">
-                          {Array.from({ length: 24 }).map((_, i) => (
-                            <span
-                              key={i}
-                              className="flex-1 rounded-full bg-red-400 transition-all duration-75"
-                              style={{
-                                height: `${Math.max(5, Math.round(6 + micLevel * (12 + ((i * 5) % 16))))}px`,
-                              }}
-                            />
-                          ))}
+                      {recording ? (
+                        <div className="flex flex-1 items-center gap-2.5 px-1">
+                          <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
+                          {/* Dot-matrix acoustic waveform (recent.design inspiration) */}
+                          <div className="flex flex-1 items-center gap-1.5">
+                            {Array.from({ length: 20 }).map((_, i) => {
+                              const activeDot = micLevel * 20 > i * 0.6;
+                              return (
+                                <span
+                                  key={i}
+                                  className="h-2 w-2 flex-1 rounded-full transition-all duration-75"
+                                  style={{
+                                    backgroundColor: activeDot ? "#E8FF47" : "#2E3038",
+                                    transform: activeDot
+                                      ? `scaleY(${1 + Math.min(2.2, micLevel * 2.4)})`
+                                      : "scaleY(1)",
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                          <span className="font-mono-num shrink-0 text-[11px] text-red-300">
+                            00:{String(recordSeconds).padStart(2, "0")} / 00:30
+                          </span>
                         </div>
-                        <span className="font-mono-num shrink-0 text-[11px] text-red-300">
-                          00:{String(recordSeconds).padStart(2, "0")} / 00:30
-                        </span>
-                      </div>
-                    ) : (
-                      <input
-                        type="text"
-                        maxLength={500}
-                        value={typedText}
-                        onChange={(e) => {
-                          if (heardText) setHeardText("");
-                          setTypedText(e.target.value);
-                        }}
-                        disabled={busy}
-                        placeholder="Speak with mic or type counter-offer (e.g. Another shop quoted 1800)"
-                        className="flex-1 bg-transparent px-1 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
-                      />
-                    )}
+                      ) : (
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={typedText}
+                          onChange={(e) => {
+                            if (heardText) setHeardText("");
+                            setTypedText(e.target.value);
+                          }}
+                          disabled={busy}
+                          placeholder="Speak with mic or type counter-offer (e.g. Another shop quoted 1800)"
+                          className="flex-1 bg-transparent px-1 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+                        />
+                      )}
 
-                    <button
-                      type="submit"
-                      disabled={busy || recording}
-                      aria-label="Send reply"
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#111113] transition hover:bg-zinc-200 disabled:opacity-40"
-                    >
-                      <ArrowUp className="h-4 w-4 stroke-[2.5]" />
-                    </button>
-                  </div>
-                </form>
+                      <button
+                        type="submit"
+                        disabled={busy || recording}
+                        aria-label="Send reply"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#0B0C0E] transition hover:bg-zinc-200 disabled:opacity-40"
+                      >
+                        <ArrowUp className="h-4 w-4 stroke-[2.5]" />
+                      </button>
+                    </div>
+                  </form>
+                </BorderBeam>
 
-                {/* Decisive Approval / Walk-Away Pair (beautifului.dev #04) */}
+                {/* Walk Away vs Decisive Neon-Lime Accept CTA (mesh3d.gallery + beautifului.dev #04) */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -947,7 +1031,7 @@ export default function HomePage() {
                         directAction: "walk_away",
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2E2E32] bg-[#1C1C20] py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-red-400/40 hover:text-red-200 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2E3038] bg-[#16171C] py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-red-400/40 hover:text-red-200 disabled:opacity-50"
                   >
                     <Footprints className="h-3.5 w-3.5" />
                     Walk Away
@@ -961,7 +1045,7 @@ export default function HomePage() {
                         directAction: "accept",
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-bold text-[#111113] transition hover:bg-zinc-200 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8FF47] py-2.5 text-xs font-bold text-[#0B0C0E] shadow-[0_6px_22px_rgba(232,255,71,0.22)] transition hover:brightness-95 disabled:opacity-50"
                   >
                     Accept ₹{price.toLocaleString("en-IN")}
                     <CornerDownLeft className="h-3.5 w-3.5" />
@@ -972,8 +1056,8 @@ export default function HomePage() {
           )}
         </section>
 
-        {/* RIGHT RAIL: Fixed width, flush to right viewport edge */}
-        <div className="order-3 shrink-0 border-t border-[#222226] lg:w-[340px] lg:border-l lg:border-t-0 xl:w-[400px]">
+        {/* RIGHT RAIL */}
+        <div className="order-3 shrink-0 border-t border-[#222328] bg-[#0B0C0E]/90 lg:w-[340px] lg:border-l lg:border-t-0 xl:w-[400px]">
           {activeScenario && (
             <NegotiationFeed
               scenario={activeScenario}
