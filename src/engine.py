@@ -26,15 +26,118 @@ def load_scenarios(folder: str | Path | None = None) -> dict[str, dict]:
     return result
 
 
+_LANGUAGE_SPEAKERS = {
+    "hi-IN": {"male": "shubh_hi_customer", "female": "aparna_hi_customer"},
+    "en-IN": {"male": "dev_en_conversational", "female": "ishita_en_customer"},
+    "ta-IN": {"male": "aravind_ta_ads", "female": "meenakshi_ta_narration"},
+    "te-IN": {"male": "tarun_te_narration", "female": "kavitha_te_conversation"},
+    "kn-IN": {"male": "chetan_kn_conversation", "female": "chaitra_kn_conversation"},
+    "ml-IN": {"male": "midhun_ml_companion", "female": "anagha_ml_companion"},
+    "bn-IN": {"male": "arnab_bn_conversation", "female": "roopa_bn_conversational"},
+    "mr-IN": {"male": "nilesh_mr_conversation", "female": "ishita_mr_conversational"},
+    "gu-IN": {"male": "bhavik_gu_conversation", "female": "pooja_gu_customer"},
+    "pa-IN": {"male": "anand_pa_customer", "female": "harpreet_pa_narration"},
+    "od-IN": {"male": "debasish_or_narration", "female": "subhashree_or_customer"},
+}
+
+_TONE_DEFAULTS = {
+    "friendly": ("friendly", 100),
+    "polite": ("friendly", 100),
+    "firm": ("stubborn", 90),
+    "skeptical": ("stubborn", 85),
+    "impatient": ("annoyed", 75),
+}
+
+_DIFFICULTY_CFG = {
+    "easy": (0.35, 9),
+    "medium": (0.25, 8),
+    "hard": (0.15, 7),
+}
+
+
+def _auto_step(opening_price: int) -> int:
+    if opening_price < 500:
+        return 10
+    if opening_price < 5000:
+        return 50
+    if opening_price < 20000:
+        return 100
+    return 500
+
+
+def create_custom_scenario(config: Mapping) -> dict:
+    title = str(config.get("title") or "Custom Bargain").strip()[:60]
+    seller_name = str(config.get("seller_name") or "seller").strip()[:40]
+    item = str(config.get("item") or "item").strip()[:80]
+    direction = "earn_more" if config.get("direction") == "earn_more" else "pay_less"
+    opening = max(50, int(config.get("opening_price") or 2000))
+    step = max(1, int(config.get("step") or _auto_step(opening)))
+    difficulty = str(config.get("difficulty") or "medium").lower()
+    if difficulty not in _DIFFICULTY_CFG:
+        difficulty = "medium"
+    room, max_turns = _DIFFICULTY_CFG[difficulty]
+
+    raw_limit = opening * (1 + room) if direction == "earn_more" else opening * (1 - room)
+    limit = max(step, round_to_step(raw_limit, step))
+    if direction == "pay_less" and limit >= opening:
+        limit = max(1, opening - step)
+    elif direction == "earn_more" and limit <= opening:
+        limit = opening + step
+
+    tone = str(config.get("tone") or "friendly").lower()
+    starting_mood, starting_patience = _TONE_DEFAULTS.get(tone, ("friendly", 100))
+    language_code = str(config.get("language_code") or "hi-IN")
+    if language_code not in _LANGUAGE_SPEAKERS:
+        language_code = "hi-IN"
+    gender = "female" if config.get("seller_gender") == "female" else "male"
+    speaker = _LANGUAGE_SPEAKERS[language_code][gender]
+
+    if language_code == "en-IN":
+        opening_line = (
+            f"We can offer ₹{opening:,} for {item}."
+            if direction == "earn_more"
+            else f"For {item}, the price is ₹{opening:,}."
+        )
+    elif language_code == "hi-IN":
+        opening_line = (
+            f"{item} के लिए हम ₹{opening:,} दे सकते हैं।"
+            if direction == "earn_more"
+            else f"{item} का ₹{opening:,} लगेगा।"
+        )
+    else:
+        opening_line = f"{item} — ₹{opening:,}."
+
+    return {
+        "id": str(config.get("id") or "custom"),
+        "title": title,
+        "seller_name": seller_name,
+        "item": item,
+        "direction": direction,
+        "opening_price": opening,
+        "limit": limit,
+        "step": step,
+        "max_turns": max_turns,
+        "opening_line": opening_line,
+        "speaker": speaker,
+        "seller_gender": gender,
+        "language_code": language_code,
+        "tone": tone,
+        "difficulty": difficulty,
+        "starting_mood": starting_mood,
+        "starting_patience": starting_patience,
+        "is_custom": True,
+    }
+
+
 def create_state(scenario: Mapping) -> dict:
     return {
         "price": int(scenario["opening_price"]),
-        "patience": 100,
+        "patience": int(scenario.get("starting_patience", 100)),
         "turn": 0,
         "used_reasons": [],
         "walked_once": False,
         "status": "playing",
-        "mood": "friendly",
+        "mood": str(scenario.get("starting_mood", "friendly")),
         "offer": None,
     }
 
@@ -166,6 +269,23 @@ def money_score(scenario: Mapping, state: Mapping) -> int:
 
 def apply_politely(score: int, politeness: float | int) -> int:
     return min(100, max(0, int(score + round(float(politeness) * 6))))
+
+
+def target_score(scenario: Mapping, state: Mapping, target_price: int) -> dict:
+    opening = int(scenario["opening_price"])
+    paid = int(state["price"])
+    is_pay_less = scenario["direction"] == "pay_less"
+    if state["status"] != "deal":
+        return {"target_price": int(target_price), "hit": False, "score": 0, "delta": 0}
+    hit = paid <= target_price if is_pay_less else paid >= target_price
+    delta = (target_price - paid) if is_pay_less else (paid - target_price)
+    span = (opening - target_price) if is_pay_less else (target_price - opening)
+    if span <= 0:
+        pct = 100 if hit else 0
+    else:
+        gained = (opening - paid) if is_pay_less else (paid - opening)
+        pct = max(0, min(100, int(round(100 * gained / span))))
+    return {"target_price": int(target_price), "hit": hit, "score": pct, "delta": delta}
 
 
 def terminal_game(scenario: Mapping, random_seed: int | None = None) -> dict:

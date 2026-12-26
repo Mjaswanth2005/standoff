@@ -1,5 +1,17 @@
 export type Mood = "friendly" | "stubborn" | "annoyed" | "worried" | "pleased";
 
+export interface CustomScenarioConfig {
+  title: string;
+  seller_name: string;
+  item: string;
+  direction: "pay_less" | "earn_more";
+  opening_price: number;
+  difficulty: "easy" | "medium" | "hard";
+  tone: "friendly" | "firm" | "skeptical" | "impatient" | "polite";
+  language_code: string;
+  seller_gender: "male" | "female";
+}
+
 export interface Scenario {
   id: string;
   title: string;
@@ -12,6 +24,10 @@ export interface Scenario {
   opening_line: string;
   speaker: string;
   seller_gender?: "male" | "female";
+  language_code?: string;
+  tone?: string;
+  difficulty?: string;
+  is_custom?: boolean;
 }
 
 export interface GameState {
@@ -42,6 +58,28 @@ export interface TurnEntry {
   audio_url: string | null;
 }
 
+export interface TargetEval {
+  target_price: number;
+  hit: boolean;
+  score: number;
+  delta: number;
+}
+
+export interface CoachFeedback {
+  turn: number;
+  weakest_quote: string;
+  why_weak: string;
+  say_instead: string;
+}
+
+export interface TakeawayCard {
+  title: string;
+  seller_name: string;
+  opening_offer: number;
+  reasons: string[];
+  walk_away_price: number;
+}
+
 export interface ReportCard {
   status: "deal" | "no_deal";
   opening_price: number;
@@ -51,4 +89,7 @@ export interface ReportCard {
   politeness_bonus: number;
   score: number;
   tip: string;
+  target_eval?: TargetEval | null;
+  coach?: CoachFeedback | null;
+  takeaway?: TakeawayCard | null;
 }

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from api.server import app
 from src import actor, client, ears, play_cli, referee, voice
-from src.engine import load_scenarios
+from src.engine import create_custom_scenario, load_scenarios, target_score
 
 
 def test_extract_offer_respects_context_and_hindi_words():
@@ -303,3 +303,69 @@ def test_api_direct_actions_limits_and_per_player_game_numbers(tmp_path, monkeyp
     with scores_file.open("r", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     assert [r["game_number"] for r in rows] == ["1", "1", "2"]
+
+
+def test_custom_scenario_target_coach_and_takeaway(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    custom = create_custom_scenario({
+        "title": "Used Laptop",
+        "seller_name": "laptop seller",
+        "item": "MacBook Air",
+        "direction": "pay_less",
+        "opening_price": 60000,
+        "difficulty": "hard",
+        "tone": "firm",
+        "language_code": "ta-IN",
+        "seller_gender": "female",
+    })
+    assert custom["speaker"] == "meenakshi_ta_narration"
+    assert custom["starting_mood"] == "stubborn"
+    assert custom["max_turns"] == 7
+    assert custom["limit"] < 60000
+
+    t_hit = target_score(custom, {"status": "deal", "price": 50000}, 52000)
+    assert t_hit["hit"] is True and t_hit["score"] == 100
+
+    api_client = TestClient(app)
+    start = api_client.post(
+        "/api/game/start",
+        json={
+            "custom_scenario": {
+                "title": "Used Laptop",
+                "seller_name": "laptop seller",
+                "item": "MacBook Air",
+                "direction": "pay_less",
+                "opening_price": 60000,
+                "difficulty": "medium",
+                "tone": "friendly",
+                "language_code": "en-IN",
+                "seller_gender": "female",
+            },
+            "target_price": 50000,
+            "mock": True,
+        },
+    )
+    assert start.status_code == 200
+    data = start.json()
+    assert "limit" not in data["scenario"]
+    sid = data["session_id"]
+    token = data["session_token"]
+
+    # Simulate stateless server clear before finishing round
+    server._SESSIONS.clear()
+    t1 = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"player_text": "52000", "mock": True, "session_token": token},
+    ).json()
+    t2 = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"direct_action": "accept", "mock": True, "session_token": t1["session_token"]},
+    ).json()
+    report = t2["report_card"]
+    assert report["coach"]["weakest_quote"] == "52000"
+    assert report["coach"]["say_instead"]
+    assert report["takeaway"]["walk_away_price"] == 50000
+    assert len(report["takeaway"]["reasons"]) == 2
+    assert report["target_eval"]["target_price"] == 50000

@@ -20,7 +20,7 @@ def moods() -> dict:
         return yaml.safe_load(handle)
 
 
-def speak(text: str, mood: str, speaker: str) -> Path:
+def speak(text: str, mood: str, speaker: str, language_code: str = "hi-IN") -> Path:
     all_moods = moods()
     mood_settings = all_moods.get(mood, all_moods["friendly"])
     model = os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash"
@@ -30,7 +30,7 @@ def speak(text: str, mood: str, speaker: str) -> Path:
     pace = float(mood_settings["pace"])
     pitch = float(mood_settings["pitch"])
     temperature = float(mood_settings["temperature"])
-    path = speech_cache_path(text, mood, speaker, model, pace, pitch, temperature)
+    path = speech_cache_path(text, mood, speaker, model, pace, pitch, temperature, language_code)
     if path.exists():
         return path
 
@@ -39,7 +39,7 @@ def speak(text: str, mood: str, speaker: str) -> Path:
     response = retry_api(
         client.text_to_speech.convert,
         text=text,
-        language_code="hi-IN",
+        language_code=language_code,
         model=model,
         speaker=speaker,
         pace=pace,

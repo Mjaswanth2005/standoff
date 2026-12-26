@@ -115,9 +115,17 @@ def ensure_credit_limit(extra: float = 0.0) -> None:
         raise CreditLimitError("MAX_CREDITS would be exceeded")
 
 
-def speech_cache_path(text: str, mood: str, speaker: str, model: str, pace: float,
-                      pitch: float, temperature: float) -> Path:
-    payload = "|".join(map(str, (text, mood, speaker, model, pace, pitch, temperature)))
+def speech_cache_path(
+    text: str,
+    mood: str,
+    speaker: str,
+    model: str,
+    pace: float,
+    pitch: float,
+    temperature: float,
+    language_code: str = "hi-IN",
+) -> Path:
+    payload = "|".join(map(str, (text, mood, speaker, model, pace, pitch, temperature, language_code)))
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     path = CACHE_DIR / f"{digest}.mp3"
     path.parent.mkdir(parents=True, exist_ok=True)

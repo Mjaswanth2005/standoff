@@ -31,9 +31,38 @@ def _seller_gender(scenario: dict) -> str:
     return "male"
 
 
+_LANGUAGE_RULES = {
+    "hi-IN": "Write Hindi words in Devanagari and English words in English.",
+    "en-IN": "Write in crisp, natural Indian English.",
+    "ta-IN": "Write in natural Tamil script (English product/price words allowed).",
+    "te-IN": "Write in natural Telugu script (English product/price words allowed).",
+    "kn-IN": "Write in natural Kannada script (English product/price words allowed).",
+    "ml-IN": "Write in natural Malayalam script (English product/price words allowed).",
+    "bn-IN": "Write in natural Bengali script (English product/price words allowed).",
+    "mr-IN": "Write in natural Marathi Devanagari script (English product/price words allowed).",
+    "gu-IN": "Write in natural Gujarati script (English product/price words allowed).",
+    "pa-IN": "Write in natural Punjabi Gurmukhi script (English product/price words allowed).",
+    "od-IN": "Write in natural Odia script (English product/price words allowed).",
+}
+
+
 def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str:
     gender = _seller_gender(scenario)
     status = (state or {}).get("status", "playing")
+    lang = scenario.get("language_code", "hi-IN")
+    if lang == "en-IN":
+        if scenario.get("direction") == "earn_more":
+            if status == "deal":
+                return f"Great, we can lock the offer at ₹{price}."
+            if status == "no_deal":
+                return f"Sorry, we cannot go beyond ₹{price}."
+            return f"We can offer ₹{price}."
+        if status == "deal":
+            return f"Alright, deal closed at ₹{price}."
+        if status == "no_deal":
+            return f"Sorry, ₹{price} is my final price."
+        return f"I can do ₹{price}."
+
     if scenario.get("direction") == "earn_more":
         if status == "deal":
             return f"बहुत बढ़िया, {price} rupees पर deal पक्की।"
@@ -217,6 +246,10 @@ def write_line(
     tactic_summary = ", ".join(tactic_parts) if tactic_parts else "counter"
     heard = player_said.strip()[:300] or "(no player text)"
 
+    lang_code = scenario.get("language_code", "hi-IN")
+    lang_rule = _LANGUAGE_RULES.get(lang_code, _LANGUAGE_RULES["hi-IN"])
+    tone = scenario.get("tone", state.get("mood", "friendly"))
+
     credits = estimate_credits(llm_calls=1)
     ensure_credit_limit(credits)
     client = get_client()
@@ -228,10 +261,9 @@ def write_line(
                 "role": "system",
                 "content": (
                     f"You are the {scenario.get('seller_name', 'seller')} in a bargaining game "
-                    f"({scenario.get('direction', 'pay_less')}). {gender_rule} {status_rule} "
+                    f"({scenario.get('direction', 'pay_less')}, tone: {tone}). {gender_rule} {status_rule} "
                     f"State the exact price {price} in digits in one or two short sentences. "
-                    "Write Hindi words in Devanagari and English words in English. "
-                    "Do not mention any secret limit or any other number."
+                    f"{lang_rule} Do not mention any secret limit or any other number."
                 ),
             },
             {
@@ -256,3 +288,162 @@ def write_line(
     if not numbers or any(int(number) != price for number in numbers):
         return _fallback_line(scenario, price, state)
     return line
+
+
+def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
+    if not history:
+        return None
+    best_idx = 0
+    best_score = -1
+    best_reason = "Bare counter-offers move the price slower than tying your offer to a concrete reason."
+    prev_patience = 100
+    seen_reasons: set[str] = set()
+
+    for idx, item in enumerate(history):
+        move = item.get("move") or {}
+        cur_patience = int(item.get("state", {}).get("patience", prev_patience))
+        drop = max(0, prev_patience - cur_patience)
+        prev_patience = cur_patience
+        reason = move.get("reason")
+
+        score = 0
+        why = best_reason
+        if move.get("rude"):
+            score = 100
+            why = "Rude or dismissive language drops seller patience by 30 points without moving the price."
+        elif drop >= 25:
+            score = 85
+            why = "Extreme anchor offers annoy the counterparty (-25 patience) without earning a concession."
+        elif reason and reason in seen_reasons:
+            score = 70
+            why = f"Repeating '{reason}' a second time only costs patience (-10) and gives zero price movement."
+        elif move.get("walk_away") and item.get("state", {}).get("status") == "no_deal":
+            score = 60
+            why = "Walking away a second time (or at low patience) ends the negotiation without a deal."
+        elif not reason and move.get("offer") is not None and not move.get("accept"):
+            score = 40
+            why = "An offer without a clear reason moves the price only 15% and costs patience."
+        elif idx == len(history) - 1 and item.get("state", {}).get("status") == "no_deal":
+            score = 50
+            why = "The round ended before locking in a compromise near your target."
+
+        if reason:
+            seen_reasons.add(reason)
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+            best_reason = why
+
+    return best_idx + 1, history[best_idx], best_reason
+
+
+def build_takeaway_card(scenario: dict, state: dict, target_price: int | None = None) -> dict:
+    opening = int(scenario["opening_price"])
+    step = int(scenario.get("step", 100))
+    is_earn_more = scenario.get("direction") == "earn_more"
+    item = str(scenario.get("item") or "this item")
+
+    if is_earn_more:
+        opening_anchor = opening + step * 4
+        walk_away = int(target_price) if target_price else opening + step * 2
+        reasons = [
+            f"Benchmark competing compensation for {item} before quoting.",
+            "Highlight measurable extra scope or skills you bring from day one.",
+        ]
+    else:
+        opening_anchor = max(step, int(round((opening * 0.78) / step) * step))
+        walk_away = int(target_price) if target_price else max(step, int(state.get("price", opening)))
+        reasons = [
+            f"Cite a comparable local/online quote for {item} (competitor).",
+            "Pair a firm budget cap with immediate payment or repeat business.",
+        ]
+    return {
+        "title": scenario["title"],
+        "seller_name": scenario["seller_name"],
+        "opening_offer": opening_anchor,
+        "reasons": reasons,
+        "walk_away_price": walk_away,
+    }
+
+
+def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = False) -> dict:
+    picked = _pick_weakest_turn(history)
+    if not picked:
+        return {
+            "turn": 0,
+            "weakest_quote": "",
+            "why_weak": "No moves played yet.",
+            "say_instead": "Open with a polite reason and a clear target number.",
+        }
+
+    turn_num, item, fallback_why = picked
+    quote = str(item.get("player_text") or "")
+    is_earn_more = scenario.get("direction") == "earn_more"
+    sample_anchor = (
+        int(scenario["opening_price"]) + int(scenario.get("step", 100)) * 2
+        if is_earn_more
+        else max(int(scenario.get("step", 100)), int(scenario["opening_price"]) - int(scenario.get("step", 100)) * 3)
+    )
+    fallback_suggestion = (
+        f"Based on market rates for {scenario['item']} and the value I bring, ₹{sample_anchor:,} feels fair — can we work toward that?"
+        if is_earn_more
+        else f"Another place quoted less for {scenario['item']}, and my budget is tight — if we can do ₹{sample_anchor:,}, I'll close right now."
+    )
+
+    if mock:
+        return {
+            "turn": turn_num,
+            "weakest_quote": quote,
+            "why_weak": fallback_why,
+            "say_instead": fallback_suggestion,
+        }
+
+    try:
+        credits = estimate_credits(llm_calls=1)
+        ensure_credit_limit(credits)
+        client = get_client()
+        response = retry_api(
+            client.chat.completions_v2,
+            model="sarvam-105b-conversations",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a concise real-life negotiation coach. Given the player's weakest line, "
+                        "return JSON only: {\"why_weak\": \"one short sentence\", \"say_instead\": \"one natural line the player can actually say in real life\"}. "
+                        "Do not mention game mechanics or any secret limit."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Scenario: {scenario['title']} ({scenario['item']}, {scenario['direction']}). "
+                        f"Weakest line (Turn {turn_num}): \"{quote}\". "
+                        f"Issue observed: {fallback_why}. Final status: {state.get('status')}."
+                    ),
+                },
+            ],
+            temperature=0.4,
+            max_tokens=140,
+        )
+        log_cost({
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "use": "chat:sarvam-105b-coach",
+            "estimated_credits": credits,
+        })
+        payload = json.loads(_strip_code_fences(response.choices[0].message.content))
+        return {
+            "turn": turn_num,
+            "weakest_quote": quote,
+            "why_weak": str(payload.get("why_weak") or fallback_why),
+            "say_instead": str(payload.get("say_instead") or fallback_suggestion),
+        }
+    except CreditLimitError:
+        raise
+    except Exception:
+        return {
+            "turn": turn_num,
+            "weakest_quote": quote,
+            "why_weak": fallback_why,
+            "say_instead": fallback_suggestion,
+        }

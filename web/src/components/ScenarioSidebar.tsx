@@ -1,6 +1,6 @@
 "use client";
 
-import { Briefcase, Car, Home, ShieldCheck, ShoppingBag, Wrench } from "lucide-react";
+import { Briefcase, Car, Home, Plus, ShieldCheck, ShoppingBag, Wrench } from "lucide-react";
 import type { Scenario } from "@/lib/types";
 
 const SCENARIO_ICONS: Record<string, React.ReactNode> = {
@@ -14,13 +14,17 @@ const SCENARIO_ICONS: Record<string, React.ReactNode> = {
 export function ScenarioSidebar({
   scenarios,
   selectedId,
+  isCustomActive,
   busy,
   onSelect,
+  onOpenCreate,
 }: {
   scenarios: Scenario[];
   selectedId: string;
+  isCustomActive: boolean;
   busy: boolean;
   onSelect: (id: string) => void;
+  onOpenCreate: () => void;
 }) {
   return (
     <aside className="space-y-4">
@@ -29,12 +33,23 @@ export function ScenarioSidebar({
           <span className="font-mono-num text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
             Arenas ({scenarios.length})
           </span>
-          <span className="text-[11px] text-zinc-500">Pick opponent</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onOpenCreate}
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+              isCustomActive
+                ? "border-[#F2542D]/60 bg-[#F2542D]/20 text-[#FB923C]"
+                : "border-white/15 bg-white/[0.04] text-zinc-200 hover:border-[#F2542D]/50 hover:text-white"
+            }`}
+          >
+            <Plus className="h-3.5 w-3.5" /> Create Your Own
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+        <div className="grid grid-cols-1 gap-2">
           {scenarios.map((s) => {
-            const active = s.id === selectedId;
+            const active = !isCustomActive && s.id === selectedId;
             return (
               <button
                 key={s.id}
@@ -80,7 +95,7 @@ export function ScenarioSidebar({
           Deterministic Engine Lock
         </div>
         <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-          Prices and termination rules run exclusively in Python. The seller&apos;s secret limit
+          Prices and termination rules run exclusively in Python. The counterparty&apos;s secret limit
           never enters any AI prompt.
         </p>
         <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono-num text-[10px] text-zinc-400">

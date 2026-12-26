@@ -7,19 +7,31 @@ import {
   Download,
   Footprints,
   Mic,
+  Plus,
   RotateCcw,
   Send,
+  Share2,
   Square,
+  Target,
   ThumbsDown,
   ThumbsUp,
+  Trophy,
   X,
 } from "lucide-react";
 import { AudioPlayer } from "@/components/AudioPlayer";
+import { CreateScenarioModal } from "@/components/CreateScenarioModal";
 import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
 import { NegotiationFeed } from "@/components/NegotiationFeed";
 import { ReportCard } from "@/components/ReportCard";
 import { ScenarioSidebar } from "@/components/ScenarioSidebar";
-import type { GameState, ReportCard as ReportCardType, Scenario, TurnEntry } from "@/lib/types";
+import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
+import type {
+  CustomScenarioConfig,
+  GameState,
+  ReportCard as ReportCardType,
+  Scenario,
+  TurnEntry,
+} from "@/lib/types";
 import { startWavRecorder, type ActiveRecorder } from "@/lib/wavRecorder";
 
 const PAY_LESS_STARTERS = [
@@ -39,9 +51,16 @@ const MAX_RECORD_SECONDS = 30;
 export default function HomePage() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [selectedId, setSelectedId] = useState<string>("scooter");
+  const [customConfig, setCustomConfig] = useState<CustomScenarioConfig | null>(null);
+  const [targetPrice, setTargetPrice] = useState<number | null>(null);
+  const [targetInput, setTargetInput] = useState<string>("");
+  const [friendChallenge, setFriendChallenge] = useState<{ name: string; score: number } | null>(null);
+
   const [mock, setMock] = useState<boolean>(false);
   const [showMockToggle, setShowMockToggle] = useState<boolean>(false);
   const [downloadEnabled, setDownloadEnabled] = useState<boolean>(false);
+  const [createOpen, setCreateOpen] = useState<boolean>(false);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
@@ -79,37 +98,50 @@ export default function HomePage() {
     sessionRef.current = { id: sessionId, token: sessionToken, mock };
   }, [sessionId, sessionToken, mock]);
 
-  const startRound = useCallback(async (scenarioId: string, useMock: boolean) => {
-    setBusy(true);
-    setErrorMsg(null);
-    setUncertainMsg(null);
-    setAudioWarning(null);
-    setHeardText("");
-    setTypedText("");
-    setHistory([]);
-    setReportCard(null);
-    setFeedbackSentTurns({});
-    try {
-      const res = await fetch("/api/game/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenario_id: scenarioId, mock: useMock }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Could not start game");
-      setSessionId(data.session_id);
-      setSessionToken(data.session_token || null);
-      setActiveScenario(data.scenario);
-      setGameState(data.state);
-      setSellerLine(data.seller_line);
-      setAudioUrl(data.audio_url);
-      setAudioWarning(data.audio_warning || null);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to connect to backend");
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const startRound = useCallback(
+    async (opts: {
+      scenarioId?: string;
+      custom?: CustomScenarioConfig | null;
+      target?: number | null;
+      useMock: boolean;
+    }) => {
+      setBusy(true);
+      setErrorMsg(null);
+      setUncertainMsg(null);
+      setAudioWarning(null);
+      setHeardText("");
+      setTypedText("");
+      setHistory([]);
+      setReportCard(null);
+      setFeedbackSentTurns({});
+      try {
+        const res = await fetch("/api/game/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scenario_id: opts.scenarioId ?? "scooter",
+            custom_scenario: opts.custom ?? null,
+            target_price: opts.target ?? null,
+            mock: opts.useMock,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Could not start game");
+        setSessionId(data.session_id);
+        setSessionToken(data.session_token || null);
+        setActiveScenario(data.scenario);
+        setGameState(data.state);
+        setSellerLine(data.seller_line);
+        setAudioUrl(data.audio_url);
+        setAudioWarning(data.audio_warning || null);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to connect to backend");
+      } finally {
+        setBusy(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -117,6 +149,8 @@ export default function HomePage() {
       try {
         const params = new URLSearchParams(window.location.search);
         const devMode = params.get("dev") === "1" || params.get("mock") === "1";
+        const sharedRaw = params.get("s");
+        const shared = sharedRaw ? decodeSharePayload(sharedRaw) : null;
 
         const [healthRes, scenRes] = await Promise.all([
           fetch("/api/health"),
@@ -125,15 +159,45 @@ export default function HomePage() {
         const health = await healthRes.json();
         const scenList: Scenario[] = await scenRes.json();
         if (cancelled) return;
+
         const defaultMock = !health.has_api_key || params.get("mock") === "1";
         setMock(defaultMock);
         setShowMockToggle(!health.has_api_key || devMode);
         setDownloadEnabled(Boolean(health.download_enabled));
         setScenarios(scenList);
-        const initialId = scenList.find((s) => s.id === "scooter")?.id ?? scenList[0]?.id;
+
+        if (shared?.friendScore !== null && shared?.friendScore !== undefined) {
+          setFriendChallenge({
+            name: shared.friendName || "A friend",
+            score: shared.friendScore,
+          });
+        }
+        if (shared?.targetPrice) {
+          setTargetPrice(shared.targetPrice);
+          setTargetInput(String(shared.targetPrice));
+        }
+
+        if (shared?.custom) {
+          setCustomConfig(shared.custom);
+          await startRound({
+            custom: shared.custom,
+            target: shared.targetPrice ?? null,
+            useMock: defaultMock,
+          });
+          return;
+        }
+
+        const initialId =
+          (shared?.scenarioId && scenList.find((s) => s.id === shared.scenarioId)?.id) ||
+          scenList.find((s) => s.id === "scooter")?.id ||
+          scenList[0]?.id;
         if (initialId) {
           setSelectedId(initialId);
-          await startRound(initialId, defaultMock);
+          await startRound({
+            scenarioId: initialId,
+            target: shared?.targetPrice ?? null,
+            useMock: defaultMock,
+          });
         }
       } catch {
         if (!cancelled) setErrorMsg("Backend API is unreachable. Start FastAPI on port 8000.");
@@ -166,7 +230,6 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Transcription failed");
-      // Clear stale typed text so spoken transcript is never overwritten
       setTypedText("");
       setHeardText(data.transcript || "");
     } catch (err) {
@@ -293,6 +356,30 @@ export default function HomePage() {
     if (!res.ok) throw new Error(data.detail || "Could not save score");
   };
 
+  const shareScenarioLink = async (friendName?: string, friendScore?: number) => {
+    const token = encodeSharePayload({
+      scenarioId: customConfig ? undefined : selectedId,
+      custom: customConfig ?? undefined,
+      targetPrice,
+      friendName: friendName ?? null,
+      friendScore: friendScore ?? null,
+    });
+    const shareUrl = `${window.location.origin}/?s=${token}`;
+    if (navigator.share && friendScore !== undefined) {
+      await navigator
+        .share({
+          title: `Standoff Challenge: ${activeScenario?.title ?? "Bargain"}`,
+          text: `Can you beat ${friendScore}/100 on ${activeScenario?.title}?`,
+          url: shareUrl,
+        })
+        .catch(() => navigator.clipboard.writeText(shareUrl));
+    } else {
+      await navigator.clipboard.writeText(shareUrl).catch(() => undefined);
+    }
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2200);
+  };
+
   const downloadCsv = async (kind: "scores" | "feedback") => {
     setDownloadError(null);
     const res = await fetch(`/api/download/${kind}`, {
@@ -328,11 +415,22 @@ export default function HomePage() {
 
   return (
     <div className="bg-studio-grid relative min-h-screen overflow-x-hidden bg-[#07070A] text-zinc-100">
-      {/* Ambient Mood Glow */}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 h-[440px] opacity-75 transition-all duration-500"
         style={{
           background: `radial-gradient(960px 360px at 50% -110px, ${moodTheme.glow}, transparent 70%)`,
+        }}
+      />
+
+      <CreateScenarioModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onStartCustom={(config, target) => {
+          setCustomConfig(config);
+          setFriendChallenge(null);
+          setTargetPrice(target);
+          setTargetInput(target ? String(target) : "");
+          startRound({ custom: config, target, useMock: mock });
         }}
       />
 
@@ -351,7 +449,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Center Telemetry Pill */}
           <div className="hidden items-center gap-3 rounded-full border border-white/10 bg-white/[0.03] px-4 py-1.5 font-mono-num text-[11px] text-zinc-300 md:flex">
             <span className="text-zinc-400">{activeScenario?.title ?? "Loading..."}</span>
             <span className="text-zinc-600">|</span>
@@ -360,7 +457,6 @@ export default function HomePage() {
             <span style={{ color: patienceColor }}>Patience {patience}%</span>
           </div>
 
-          {/* Right Controls */}
           <div className="flex items-center gap-2">
             {showMockToggle && (
               <button
@@ -368,7 +464,12 @@ export default function HomePage() {
                 onClick={() => {
                   const nextMock = !mock;
                   setMock(nextMock);
-                  startRound(selectedId, nextMock);
+                  startRound({
+                    scenarioId: selectedId,
+                    custom: customConfig,
+                    target: targetPrice,
+                    useMock: nextMock,
+                  });
                 }}
                 className={`font-mono-num rounded-xl border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition ${
                   mock
@@ -381,8 +482,23 @@ export default function HomePage() {
             )}
             <button
               type="button"
+              onClick={() => shareScenarioLink()}
+              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+            >
+              {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{copiedLink ? "Copied" : "Share"}</span>
+            </button>
+            <button
+              type="button"
               disabled={busy}
-              onClick={() => startRound(selectedId, mock)}
+              onClick={() =>
+                startRound({
+                  scenarioId: selectedId,
+                  custom: customConfig,
+                  target: targetPrice,
+                  useMock: mock,
+                })
+              }
               title="Restart round"
               className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08] disabled:opacity-50"
             >
@@ -402,7 +518,6 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Admin Modal Drawer */}
       {downloadEnabled && showAdmin && (
         <div className="mx-auto max-w-[1440px] px-4 pt-3 sm:px-6 lg:px-8">
           <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5">
@@ -444,20 +559,28 @@ export default function HomePage() {
 
       {/* Full-Bleed 12-Column Bento Studio Workspace */}
       <main className="relative mx-auto grid max-w-[1440px] grid-cols-1 gap-5 px-4 py-4 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-6">
-        {/* Compact Mobile Scenario Selector (above stage on phones only) */}
-        <div className="lg:hidden">
-          <div className="relative">
+        {/* Compact Mobile Scenario Selector + Create Your Own (above stage on phones only) */}
+        <div className="flex gap-2 lg:hidden">
+          <div className="relative flex-1">
             <select
               aria-label="Choose scenario"
-              value={selectedId}
+              value={customConfig ? "__custom__" : selectedId}
               disabled={busy}
               onChange={(e) => {
                 const nextId = e.target.value;
+                if (nextId === "__custom__") return;
+                setCustomConfig(null);
+                setFriendChallenge(null);
                 setSelectedId(nextId);
-                startRound(nextId, mock);
+                startRound({ scenarioId: nextId, target: targetPrice, useMock: mock });
               }}
               className="w-full appearance-none rounded-xl border border-white/15 bg-[#111218] px-3.5 py-2.5 pr-9 text-sm font-medium text-white focus:border-[#F2542D] focus:outline-none"
             >
+              {customConfig && (
+                <option value="__custom__" className="bg-[#111218] text-white">
+                  {customConfig.title} · ₹{customConfig.opening_price.toLocaleString("en-IN")}
+                </option>
+              )}
               {scenarios.map((s) => (
                 <option key={s.id} value={s.id} className="bg-[#111218] text-white">
                   {s.title} · ₹{s.opening_price.toLocaleString("en-IN")}
@@ -466,23 +589,44 @@ export default function HomePage() {
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setCreateOpen(true)}
+            className="flex shrink-0 items-center gap-1 rounded-xl border border-[#F2542D]/50 bg-[#F2542D]/15 px-3 py-2 text-xs font-semibold text-[#FB923C]"
+          >
+            <Plus className="h-4 w-4" /> Custom
+          </button>
         </div>
 
-        {/* LEFT RAIL (3 cols desktop, order-2 on phone so stage & mic stay at top) */}
+        {/* LEFT RAIL (3 cols desktop) */}
         <div className="order-2 hidden lg:order-1 lg:col-span-3 lg:block">
           <ScenarioSidebar
             scenarios={scenarios}
             selectedId={selectedId}
+            isCustomActive={Boolean(customConfig)}
             busy={busy}
             onSelect={(id) => {
+              setCustomConfig(null);
+              setFriendChallenge(null);
               setSelectedId(id);
-              startRound(id, mock);
+              startRound({ scenarioId: id, target: targetPrice, useMock: mock });
             }}
+            onOpenCreate={() => setCreateOpen(true)}
           />
         </div>
 
         {/* CENTER STAGE (5 cols desktop, order-1 on phone) */}
         <div className="order-1 space-y-4 lg:order-2 lg:col-span-5">
+          {friendChallenge && (
+            <div className="flex items-center justify-between rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+              <span className="flex items-center gap-2 font-medium">
+                <Trophy className="h-4 w-4 text-amber-300" />
+                Challenge from <strong>{friendChallenge.name}</strong>: Beat {friendChallenge.score}/100!
+              </span>
+            </div>
+          )}
+
           {activeScenario && gameState && (
             <section className="glass-hud rounded-2xl p-5">
               <div className="flex items-center justify-between gap-4">
@@ -491,6 +635,7 @@ export default function HomePage() {
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
                       {activeScenario.title}
+                      {activeScenario.language_code ? ` · ${activeScenario.language_code}` : ""}
                     </div>
                     <h2 className="font-display text-2xl font-bold capitalize leading-tight text-white">
                       {activeScenario.seller_name}
@@ -551,6 +696,47 @@ export default function HomePage() {
                   </div>
                 </div>
               </div>
+
+              {/* Set Your Own Walk-Away Target */}
+              {turn === 0 && gameState.status === "playing" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const parsed = Number(targetInput);
+                    const nextTarget = parsed > 0 ? parsed : null;
+                    setTargetPrice(nextTarget);
+                    startRound({
+                      scenarioId: selectedId,
+                      custom: customConfig,
+                      target: nextTarget,
+                      useMock: mock,
+                    });
+                  }}
+                  className="mt-3 flex items-center gap-2 rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2 text-xs"
+                >
+                  <Target className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <input
+                    type="number"
+                    min={1}
+                    value={targetInput}
+                    onChange={(e) => setTargetInput(e.target.value)}
+                    placeholder="Set your walk-away target ₹ (optional)"
+                    className="font-mono-num w-full bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="shrink-0 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/[0.1]"
+                  >
+                    {targetPrice ? "Update" : "Set"}
+                  </button>
+                </form>
+              )}
+              {turn > 0 && targetPrice && (
+                <div className="mt-3 flex items-center gap-1.5 font-mono-num text-[11px] text-amber-300">
+                  <Target className="h-3.5 w-3.5" /> Your Target: ₹{targetPrice.toLocaleString("en-IN")}
+                </div>
+              )}
             </section>
           )}
 
@@ -571,7 +757,6 @@ export default function HomePage() {
             </section>
           )}
 
-          {/* Per-turn Voice Feedback */}
           {history.length > 0 && audioUrl && !feedbackSentTurns[history.length] && (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5">
               <span className="text-xs text-zinc-400">Did that voice sound convincing?</span>
@@ -605,10 +790,8 @@ export default function HomePage() {
             </div>
           )}
 
-          {/* Command Dock OR Report Card */}
           {gameState?.status === "playing" ? (
             <section className="glass-panel space-y-3 rounded-2xl p-4">
-              {/* Mic Recorder Bar with 30s Cap */}
               <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/45 p-2.5">
                 <button
                   type="button"
@@ -668,7 +851,6 @@ export default function HomePage() {
                 </div>
               )}
 
-              {/* Direction-aware Quick Tactic Chips */}
               <div className="flex flex-wrap gap-1.5">
                 {starters.map((t) => (
                   <button
@@ -686,7 +868,6 @@ export default function HomePage() {
                 ))}
               </div>
 
-              {/* Input + Send */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -716,7 +897,6 @@ export default function HomePage() {
                 </button>
               </form>
 
-              {/* Direct Accept / Walk Away (no AI NLU needed) */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -756,13 +936,21 @@ export default function HomePage() {
                 report={reportCard}
                 history={history}
                 onSaveScore={saveScore}
-                onPlayAgain={() => startRound(selectedId, mock)}
+                onPlayAgain={() =>
+                  startRound({
+                    scenarioId: selectedId,
+                    custom: customConfig,
+                    target: targetPrice,
+                    useMock: mock,
+                  })
+                }
+                onShareChallenge={shareScenarioLink}
               />
             )
           )}
         </div>
 
-        {/* RIGHT RAIL (4 cols desktop, order-3 on phone) */}
+        {/* RIGHT RAIL (4 cols desktop) */}
         <div className="order-3 lg:col-span-4">
           {activeScenario && (
             <NegotiationFeed

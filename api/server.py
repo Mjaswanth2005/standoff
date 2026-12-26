@@ -21,10 +21,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from src.actor import extract_offer, parse_local_move, write_line
+from src.actor import build_takeaway_card, coach_round, extract_offer, parse_local_move, write_line
 from src.client import CACHE_DIR, CreditLimitError, DATA_DIR, _upstash_cmd
 from src.ears import transcribe
-from src.engine import apply_move, apply_politely, create_state, load_scenarios, money_score
+from src.engine import (
+    apply_move,
+    apply_politely,
+    create_custom_scenario,
+    create_state,
+    load_scenarios,
+    money_score,
+    target_score,
+)
 from src.referee import classify_move
 from src.voice import speak
 
@@ -49,6 +57,8 @@ def _session_secret() -> bytes:
 def _sign_session(session: dict) -> str:
     compact = {
         "scenario_id": session["scenario_id"],
+        "custom_config": session.get("custom_config"),
+        "target_price": session.get("target_price"),
         "state": session["state"],
         "opening": session["opening"],
         "game_counted": session["game_counted"],
@@ -104,9 +114,23 @@ app.add_middleware(
 )
 
 
+class CustomScenarioInput(BaseModel):
+    title: str
+    seller_name: str
+    item: str
+    direction: Literal["pay_less", "earn_more"] = "pay_less"
+    opening_price: int
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    tone: Literal["friendly", "firm", "skeptical", "impatient", "polite"] = "friendly"
+    language_code: str = "hi-IN"
+    seller_gender: Literal["male", "female"] = "male"
+
+
 class StartRequest(BaseModel):
-    scenario_id: str
+    scenario_id: str = "scooter"
     mock: bool = False
+    target_price: int | None = None
+    custom_scenario: CustomScenarioInput | None = None
 
 
 class TurnRequest(BaseModel):
@@ -217,17 +241,25 @@ def _next_player_game_number(nickname: str) -> int:
         return existing + 1
 
 
-def _safe_speak(text: str, mood: str, speaker: str, mock: bool) -> tuple[str | None, str | None]:
+def _safe_speak(
+    text: str, mood: str, speaker: str, mock: bool, language_code: str = "hi-IN"
+) -> tuple[str | None, str | None]:
     if mock:
         return None, None
     try:
-        path = speak(text, mood, speaker)
+        path = speak(text, mood, speaker, language_code=language_code)
         if os.getenv("VERCEL"):
             encoded = base64.b64encode(path.read_bytes()).decode("ascii")
             return f"data:audio/mpeg;base64,{encoded}", None
         return f"/api/audio/{path.stem}", None
     except Exception as exc:
         return None, str(exc)
+
+
+def _resolve_session_scenario(session: dict) -> dict:
+    if session.get("custom_config"):
+        return create_custom_scenario(session["custom_config"])
+    return load_scenarios()[session["scenario_id"]]
 
 
 def _tip_for(state: dict, history: list[dict]) -> str:
@@ -240,7 +272,13 @@ def _tip_for(state: dict, history: list[dict]) -> str:
     return "Start with a reason and a specific number to create momentum."
 
 
-def _build_report(scenario: dict, state: dict, history: list[dict]) -> dict:
+def _build_report(
+    scenario: dict,
+    state: dict,
+    history: list[dict],
+    mock: bool = False,
+    target_price: int | None = None,
+) -> dict:
     base_score = money_score(scenario, state)
     politeness_values = [
         item["move"].get("politeness", 3)
@@ -249,6 +287,9 @@ def _build_report(scenario: dict, state: dict, history: list[dict]) -> dict:
     ]
     avg_politeness = sum(politeness_values) / len(politeness_values) if politeness_values else 3.0
     score = apply_politely(base_score, avg_politeness) if state["status"] == "deal" else 0
+    target_eval = target_score(scenario, state, target_price) if target_price else None
+    coach = coach_round(scenario, state, history, mock=mock)
+    takeaway = build_takeaway_card(scenario, state, target_price=target_price)
     return {
         "status": state["status"],
         "opening_price": int(scenario["opening_price"]),
@@ -258,6 +299,9 @@ def _build_report(scenario: dict, state: dict, history: list[dict]) -> dict:
         "politeness_bonus": max(0, score - base_score) if state["status"] == "deal" else 0,
         "score": score,
         "tip": _tip_for(state, history),
+        "target_eval": target_eval,
+        "coach": coach,
+        "takeaway": takeaway,
     }
 
 
@@ -280,22 +324,38 @@ def list_scenarios() -> list[dict]:
 
 @app.post("/api/game/start")
 def start_game(req: StartRequest) -> dict:
-    scenarios = load_scenarios()
-    if req.scenario_id not in scenarios:
-        raise HTTPException(status_code=404, detail="Scenario not found")
-
     max_games = int(os.getenv("MAX_GAMES_PER_DAY", "100"))
     if _read_daily_count() >= max_games:
         raise HTTPException(status_code=429, detail="Today's game limit is reached.")
 
-    scenario = scenarios[req.scenario_id]
+    custom_config = None
+    if req.custom_scenario is not None:
+        custom_config = req.custom_scenario.model_dump()
+        scenario = create_custom_scenario(custom_config)
+        scenario_id = scenario["id"]
+    else:
+        scenarios = load_scenarios()
+        if req.scenario_id not in scenarios:
+            raise HTTPException(status_code=404, detail="Scenario not found")
+        scenario = scenarios[req.scenario_id]
+        scenario_id = req.scenario_id
+
+    target_price = req.target_price if req.target_price and req.target_price > 0 else None
     state = create_state(scenario)
     opening_line = scenario["opening_line"]
-    audio_url, audio_warning = _safe_speak(opening_line, "friendly", scenario["speaker"], req.mock)
+    audio_url, audio_warning = _safe_speak(
+        opening_line,
+        state["mood"],
+        scenario["speaker"],
+        req.mock,
+        language_code=scenario.get("language_code", "hi-IN"),
+    )
 
     session_id = uuid.uuid4().hex
     session_data = {
-        "scenario_id": req.scenario_id,
+        "scenario_id": scenario_id,
+        "custom_config": custom_config,
+        "target_price": target_price,
         "state": state,
         "history": [],
         "opening": opening_line,
@@ -310,6 +370,7 @@ def start_game(req: StartRequest) -> dict:
         "session_id": session_id,
         "session_token": _sign_session(session_data),
         "scenario": _public_scenario(scenario),
+        "target_price": target_price,
         "state": state,
         "seller_line": opening_line,
         "audio_url": audio_url,
@@ -325,19 +386,21 @@ async def transcribe_audio(
     mock: bool = Form(False),
     session_token: str | None = Form(None),
 ) -> dict:
-    if _get_session(session_id, session_token) is None:
+    session = _get_session(session_id, session_token)
+    if session is None:
         raise HTTPException(status_code=404, detail="Game session not found")
 
     if mock:
         return {"transcript": "one thousand nine hundred rupees"}
 
+    scenario = _resolve_session_scenario(session)
     temp = DATA_DIR / f"upload_{uuid.uuid4().hex}.wav"
     try:
         content = await file.read()
         if len(content) > _MAX_AUDIO_BYTES:
             raise HTTPException(status_code=413, detail="Audio file is too large (max 5 MB).")
         temp.write_bytes(content)
-        transcript = transcribe(temp)
+        transcript = transcribe(temp, language_code=scenario.get("language_code"))
         return {"transcript": transcript}
     except HTTPException:
         raise
@@ -366,10 +429,11 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         raise HTTPException(status_code=404, detail="Game session not found")
 
     with _SESSIONS_LOCK:
-        scenario = load_scenarios()[session["scenario_id"]]
+        scenario = _resolve_session_scenario(session)
         state = dict(session["state"])
         opening = session["opening"]
         game_counted = session["game_counted"]
+        target_price = session.get("target_price")
 
     if state["status"] != "playing":
         raise HTTPException(status_code=400, detail="Game is already finished")
@@ -414,7 +478,13 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
 
         next_state = apply_move(scenario, state, move)
         line = write_line(scenario, next_state, mock=req.mock, player_said=player_text, move=move)
-        audio_url, audio_warning = _safe_speak(line, next_state["mood"], scenario["speaker"], req.mock)
+        audio_url, audio_warning = _safe_speak(
+            line,
+            next_state["mood"],
+            scenario["speaker"],
+            req.mock,
+            language_code=scenario.get("language_code", "hi-IN"),
+        )
 
         with _SESSIONS_LOCK:
             session = _SESSIONS[session_id]
@@ -430,7 +500,13 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             history_copy = list(session["history"])
             report_card = None
             if next_state["status"] != "playing":
-                report_card = _build_report(scenario, next_state, history_copy)
+                report_card = _build_report(
+                    scenario,
+                    next_state,
+                    history_copy,
+                    mock=req.mock,
+                    target_price=target_price,
+                )
                 session["report_card"] = report_card
             next_token = _sign_session(session)
 

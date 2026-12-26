@@ -18,7 +18,7 @@ def _wav_duration_seconds(wav_path: str | Path) -> float:
         return 30.0
 
 
-def transcribe(wav_path: str | Path) -> str:
+def transcribe(wav_path: str | Path, language_code: str | None = None) -> str:
     seconds = _wav_duration_seconds(wav_path)
     credits = estimate_credits(audio_seconds=seconds)
     ensure_credit_limit(credits)
@@ -26,11 +26,10 @@ def transcribe(wav_path: str | Path) -> str:
 
     def _call():
         with open(wav_path, "rb") as handle:
-            return client.speech_to_text.transcribe(
-                file=handle,
-                model="saaras:v4",
-                mode="codemix",
-            )
+            kwargs = {"file": handle, "model": "saaras:v4", "mode": "codemix"}
+            if language_code:
+                kwargs["language_code"] = language_code
+            return client.speech_to_text.transcribe(**kwargs)
 
     response = retry_api(_call)
     text = getattr(response, "transcript", "")
