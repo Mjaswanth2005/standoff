@@ -3,24 +3,10 @@
 import { useState } from "react";
 import { RotateCcw, Sparkles, Trophy, XCircle } from "lucide-react";
 import type { ReportCard as ReportCardType, Scenario, TurnEntry } from "@/lib/types";
-import { MOOD_THEME } from "./MoodOrb";
-
-function formatMove(move: TurnEntry["move"]): string {
-  const parts: string[] = [];
-  if (move.rude) parts.push("rude");
-  if (move.accept) parts.push("accept");
-  if (move.walk_away) parts.push("walk away");
-  if (move.reason) parts.push(`reason: ${move.reason}`);
-  if (move.offer !== null && move.offer !== undefined) {
-    parts.push(`offer: ₹${Number(move.offer).toLocaleString("en-IN")}`);
-  }
-  return parts.length ? parts.join(", ") : "counter";
-}
 
 export function ReportCard({
   scenario,
   report,
-  history,
   onSaveScore,
   onPlayAgain,
 }: {
@@ -36,6 +22,9 @@ export function ReportCard({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const isDeal = report.status === "deal";
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - Math.min(100, Math.max(0, report.score)) / 100);
 
   const handleSave = async () => {
     setSaving(true);
@@ -55,28 +44,52 @@ export function ReportCard({
       <div
         className={`rounded-2xl border p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
           isDeal
-            ? "border-emerald-400/40 bg-[radial-gradient(circle_at_85%_15%,rgba(16,185,129,0.20),rgba(19,20,26,0.94)_70%)]"
-            : "border-red-400/40 bg-[radial-gradient(circle_at_85%_15%,rgba(239,68,68,0.20),rgba(19,20,26,0.94)_70%)]"
+            ? "border-emerald-400/40 bg-[radial-gradient(circle_at_85%_15%,rgba(16,185,129,0.22),rgba(17,18,24,0.94)_70%)]"
+            : "border-red-400/40 bg-[radial-gradient(circle_at_85%_15%,rgba(239,68,68,0.22),rgba(17,18,24,0.94)_70%)]"
         }`}
       >
         <div className="flex items-center justify-between">
-          <span className="font-mono-num flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-300">
-            {isDeal ? <Trophy className="h-3.5 w-3.5 text-emerald-400" /> : <XCircle className="h-3.5 w-3.5 text-red-400" />}
-            {isDeal ? "Deal Sealed" : "Walked Away — No Deal"}
-          </span>
-          <span className="text-xs text-zinc-400">{scenario.title}</span>
-        </div>
-
-        <div className="mt-3 flex items-end justify-between">
           <div>
-            <p className="text-xs text-zinc-400">Secret seller limit unlocked</p>
-            <p className="font-mono-num mt-1 text-xs text-zinc-300">
+            <span className="font-mono-num flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-200">
+              {isDeal ? (
+                <Trophy className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <XCircle className="h-3.5 w-3.5 text-red-400" />
+              )}
+              {isDeal ? "Deal Sealed" : "Walked Away — No Deal"}
+            </span>
+            <p className="mt-1 text-xs text-zinc-400">{scenario.title} · Secret limit unlocked</p>
+            <p className="font-mono-num mt-2 text-xs text-zinc-300">
               Price {report.base_score}/70 · Politeness +{report.politeness_bonus}/30
             </p>
           </div>
-          <div className="font-mono-num text-4xl font-bold tracking-tight text-white">
-            {report.score}
-            <span className="text-base font-medium text-zinc-400">/100</span>
+
+          {/* Radial Score Gauge */}
+          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+            <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
+              <circle
+                cx="32"
+                cy="32"
+                r={radius}
+                fill="none"
+                stroke="rgba(255,255,255,0.1)"
+                strokeWidth="5"
+              />
+              <circle
+                cx="32"
+                cy="32"
+                r={radius}
+                fill="none"
+                stroke={isDeal ? "#10B981" : "#EF4444"}
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={offset}
+              />
+            </svg>
+            <span className="font-mono-num absolute text-base font-bold text-white">
+              {report.score}
+            </span>
           </div>
         </div>
       </div>
@@ -94,7 +107,7 @@ export function ReportCard({
             ₹{report.final_price.toLocaleString("en-IN")}
           </div>
         </div>
-        <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.07] p-3">
+        <div className="rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-3">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">Secret Limit</div>
           <div className="font-mono-num mt-1 text-base font-bold text-amber-300">
             ₹{report.limit.toLocaleString("en-IN")}
@@ -106,34 +119,6 @@ export function ReportCard({
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
         <span>{report.tip}</span>
       </div>
-
-      {history.length > 0 && (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3.5">
-          <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Turn-by-turn breakdown
-          </div>
-          <div className="space-y-2">
-            {history.map((item, i) => {
-              const moodMeta = MOOD_THEME[item.state.mood] ?? MOOD_THEME.friendly;
-              return (
-                <div
-                  key={i}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/35 px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0 truncate text-zinc-200">
-                    <span className="font-mono-num mr-1.5 text-zinc-500">#{i + 1}</span>
-                    {formatMove(item.move)}
-                  </div>
-                  <div className="font-mono-num shrink-0 text-zinc-100">
-                    ₹{item.state.price.toLocaleString("en-IN")} ·{" "}
-                    <span style={{ color: moodMeta.accent }}>{moodMeta.label}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       <div className="flex gap-2">
         <input

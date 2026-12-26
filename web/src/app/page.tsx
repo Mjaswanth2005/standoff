@@ -3,24 +3,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
-  ChevronDown,
   Download,
   Footprints,
   Mic,
+  RotateCcw,
   Send,
   Square,
   ThumbsDown,
   ThumbsUp,
+  X,
 } from "lucide-react";
 import { AudioPlayer } from "@/components/AudioPlayer";
 import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
+import { NegotiationFeed } from "@/components/NegotiationFeed";
 import { ReportCard } from "@/components/ReportCard";
+import { ScenarioSidebar } from "@/components/ScenarioSidebar";
 import type { GameState, ReportCard as ReportCardType, Scenario, TurnEntry } from "@/lib/types";
 import { startWavRecorder, type ActiveRecorder } from "@/lib/wavRecorder";
 
+const TACTIC_STARTERS = [
+  { label: "Competitor quote", text: "Another shop quoted much less (competitor)" },
+  { label: "Tight budget", text: "My budget is really tight right now" },
+  { label: "Point out defect", text: "There is a defect here, please reduce the price" },
+];
+
 export default function HomePage() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("auto_fare");
+  const [selectedId, setSelectedId] = useState<string>("scooter");
   const [mock, setMock] = useState<boolean>(false);
   const [downloadEnabled, setDownloadEnabled] = useState<boolean>(false);
 
@@ -46,7 +55,6 @@ export default function HomePage() {
   const recorderRef = useRef<ActiveRecorder | null>(null);
 
   const [feedbackSentTurns, setFeedbackSentTurns] = useState<Record<number, boolean>>({});
-  const [showHistory, setShowHistory] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [downloadPassword, setDownloadPassword] = useState("");
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -98,7 +106,7 @@ export default function HomePage() {
         setMock(defaultMock);
         setDownloadEnabled(Boolean(health.download_enabled));
         setScenarios(scenList);
-        const initialId = scenList.find((s) => s.id === "auto_fare")?.id ?? scenList[0]?.id;
+        const initialId = scenList.find((s) => s.id === "scooter")?.id ?? scenList[0]?.id;
         if (initialId) {
           setSelectedId(initialId);
           await startRound(initialId, defaultMock);
@@ -261,384 +269,396 @@ export default function HomePage() {
     patience >= 60 ? "#10B981" : patience >= 30 ? "#F59E0B" : "#EF4444";
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#0A0A0D] px-4 py-6 text-zinc-100">
-      {/* Ambient Aura Mesh */}
+    <div className="bg-studio-grid relative min-h-screen overflow-x-hidden bg-[#07070A] text-zinc-100">
+      {/* Ambient Mood Glow */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 h-[420px] opacity-80"
+        className="pointer-events-none fixed inset-x-0 top-0 h-[440px] opacity-75 transition-all duration-500"
         style={{
-          background: `radial-gradient(700px 320px at 50% -80px, ${moodTheme.glow}, transparent 70%)`,
+          background: `radial-gradient(960px 360px at 50% -110px, ${moodTheme.glow}, transparent 70%)`,
         }}
       />
 
-      <div className="relative mx-auto max-w-[540px] space-y-4">
-        {/* Top Control Row */}
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="relative flex-1">
-            <select
-              aria-label="Choose scenario"
-              value={selectedId}
-              disabled={busy}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setSelectedId(nextId);
-                startRound(nextId, mock);
-              }}
-              className="w-full rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-sm font-medium text-white focus:border-[#F2542D] focus:outline-none"
-            >
-              {scenarios.map((s) => (
-                <option key={s.id} value={s.id} className="bg-[#13141A] text-white">
-                  {s.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              const nextMock = !mock;
-              setMock(nextMock);
-              startRound(selectedId, nextMock);
-            }}
-            className={`font-mono-num shrink-0 rounded-xl border px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider transition ${
-              mock
-                ? "border-white/15 bg-white/[0.05] text-zinc-300"
-                : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-            }`}
-          >
-            {mock ? "Mock Mode" : "Sarvam Live"}
-          </button>
-        </div>
-
-        {/* Brand Header */}
-        <header className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="font-display flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#F2542D] to-[#FB923C] text-base font-bold text-[#0A0A0D] shadow-[0_6px_20px_rgba(242,84,45,0.35)]">
+      {/* Full-Width Top Studio Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#07070A]/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <div className="font-display flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#F2542D] to-[#FB923C] text-base font-bold text-[#07070A] shadow-[0_6px_20px_rgba(242,84,45,0.35)]">
               S
             </div>
             <div>
-              <h1 className="font-display text-xl font-bold leading-none tracking-tight text-white">
+              <h1 className="font-display text-lg font-bold leading-none tracking-tight text-white">
                 Standoff
               </h1>
-              <p className="mt-1 text-xs text-zinc-400">Voice bargaining arena</p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">Voice Bargaining Studio</p>
             </div>
           </div>
-          <span className="font-mono-num rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[10px] uppercase tracking-widest text-zinc-400">
-            Bulbul v4 · Prism · 105B
-          </span>
-        </header>
 
-        {/* Stage HUD Card */}
-        {activeScenario && gameState && (
-          <section className="glass-hud rounded-2xl p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <MoodOrb mood={mood} activeLevel={micLevel} isSpeaking={isSpeaking} />
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
-                    {activeScenario.title}
-                  </div>
-                  <div className="font-display text-lg font-bold capitalize leading-tight text-white">
-                    {activeScenario.seller_name}
-                  </div>
-                  <div className="text-xs text-zinc-400">{activeScenario.item}</div>
-                </div>
-              </div>
-              <span
-                className="font-mono-num shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider"
-                style={{
-                  color: moodTheme.accent,
-                  backgroundColor: moodTheme.pillBg,
-                  borderColor: moodTheme.border,
-                }}
-              >
-                {moodTheme.label}
-              </span>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3.5">
-                <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
-                  Current Price
-                </div>
-                <div className="font-mono-num mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                  ₹{price.toLocaleString("en-IN")}
-                </div>
-                <span
-                  className={`font-mono-num mt-1.5 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                    diff > 0
-                      ? "bg-emerald-500/15 text-emerald-300"
-                      : "bg-white/[0.06] text-zinc-400"
-                  }`}
-                >
-                  {diff > 0
-                    ? activeScenario.direction === "earn_more"
-                      ? `+₹${diff.toLocaleString("en-IN")} gained`
-                      : `Saved ₹${diff.toLocaleString("en-IN")}`
-                    : "Opening quote"}
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3.5">
-                <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
-                  Patience
-                </div>
-                <div className="mt-1 flex items-baseline justify-between">
-                  <span className="font-mono-num text-2xl font-bold text-white">{patience}%</span>
-                  <span className="font-mono-num text-xs text-zinc-400">
-                    Turn {turn}/{maxTurns}
-                  </span>
-                </div>
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{ width: `${patience}%`, backgroundColor: patienceColor }}
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Seller Speech Passage Card */}
-        {activeScenario && gameState && (
-          <section className="rounded-2xl border border-white/15 bg-white/[0.035] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-widest">
-              <span className="text-zinc-400">{activeScenario.seller_name} says</span>
-              <span style={{ color: moodTheme.accent }}>{moodTheme.label}</span>
-            </div>
-            <p className="mt-2 text-lg font-medium leading-relaxed text-zinc-50">
-              {sellerLine}
-            </p>
-            <AudioPlayer src={audioUrl} accent={moodTheme.accent} onPlayingChange={setIsSpeaking} />
-            {audioWarning && (
-              <p className="mt-2 text-xs text-amber-300/90">Audio unavailable: {audioWarning}</p>
-            )}
-          </section>
-        )}
-
-        {/* Per-turn Convincing Feedback */}
-        {history.length > 0 && !feedbackSentTurns[history.length] && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5">
-            <span className="text-xs text-zinc-400">Did that voice sound convincing?</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => sendFeedback(history.length, true)}
-                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-200 hover:bg-emerald-500/15 hover:text-emerald-300"
-              >
-                <ThumbsUp className="h-3.5 w-3.5" /> Yes
-              </button>
-              <button
-                type="button"
-                onClick={() => sendFeedback(history.length, false)}
-                className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-200 hover:bg-red-500/15 hover:text-red-300"
-              >
-                <ThumbsDown className="h-3.5 w-3.5" /> No
-              </button>
-            </div>
+          {/* Center Telemetry Pill */}
+          <div className="hidden items-center gap-3 rounded-full border border-white/10 bg-white/[0.03] px-4 py-1.5 font-mono-num text-[11px] text-zinc-300 md:flex">
+            <span className="text-zinc-400">{activeScenario?.title ?? "Loading..."}</span>
+            <span className="text-zinc-600">|</span>
+            <span>Turn {turn}/{maxTurns}</span>
+            <span className="text-zinc-600">|</span>
+            <span style={{ color: patienceColor }}>Patience {patience}%</span>
           </div>
-        )}
 
-        {uncertainMsg && (
-          <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-            {uncertainMsg}
-          </div>
-        )}
-        {errorMsg && (
-          <div className="rounded-xl border border-red-400/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
-            {errorMsg}
-          </div>
-        )}
-
-        {/* Active Turn Controls OR End-Game Report Card */}
-        {gameState?.status === "playing" ? (
-          <section className="space-y-3 rounded-2xl border border-white/10 bg-[#13141A]/90 p-4">
-            {/* Voice Recorder */}
-            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/40 p-2.5">
-              <button
-                type="button"
-                onClick={toggleRecording}
-                disabled={busy && !recording}
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
-                  recording
-                    ? "bg-red-500 text-white shadow-[0_0_20px_rgba(239,68,68,0.5)]"
-                    : "bg-white/10 text-zinc-100 hover:bg-white/15"
-                }`}
-                aria-label={recording ? "Stop recording" : "Start voice recording"}
-              >
-                {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
-              </button>
-
-              <div className="flex flex-1 items-center gap-1">
-                {Array.from({ length: 16 }).map((_, i) => {
-                  const h = recording ? Math.max(5, Math.round(6 + micLevel * (10 + ((i * 5) % 14)))) : 5;
-                  return (
-                    <span
-                      key={i}
-                      className="flex-1 rounded-full transition-all duration-75"
-                      style={{
-                        height: `${h}px`,
-                        backgroundColor: recording ? "#F2542D" : "rgba(255,255,255,0.18)",
-                      }}
-                    />
-                  );
-                })}
-              </div>
-
-              <span className="font-mono-num text-[11px] text-zinc-400">
-                {recording ? "Listening..." : busy ? "Working..." : "Tap mic"}
-              </span>
-            </div>
-
-            {heardText && (
-              <div className="flex items-center justify-between rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
-                <span>
-                  <strong className="font-mono-num mr-1.5 uppercase text-emerald-300">Heard:</strong>
-                  {heardText}
-                </span>
-              </div>
-            )}
-
-            {/* Text Reply + Send */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitTurn();
+          {/* Right Controls */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const nextMock = !mock;
+                setMock(nextMock);
+                startRound(selectedId, nextMock);
               }}
-              className="flex gap-2"
+              className={`font-mono-num rounded-xl border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition ${
+                mock
+                  ? "border-white/15 bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]"
+                  : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20"
+              }`}
             >
+              {mock ? "Mock Mode" : "Sarvam Live"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => startRound(selectedId, mock)}
+              title="Restart round"
+              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08] disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+            {downloadEnabled && (
+              <button
+                type="button"
+                onClick={() => setShowAdmin((v) => !v)}
+                className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-white/[0.08]"
+              >
+                CSV
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Admin Modal Drawer */}
+      {downloadEnabled && showAdmin && (
+        <div className="mx-auto max-w-[1440px] px-4 pt-3 sm:px-6 lg:px-8">
+          <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5">
+            <div className="flex flex-1 flex-wrap items-center gap-2">
               <input
-                type="text"
-                value={typedText}
-                onChange={(e) => setTypedText(e.target.value)}
-                disabled={busy}
-                placeholder="Type your offer or reason (e.g. Another shop quoted 1800)"
-                className="flex-1 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#F2542D] focus:outline-none"
+                type="password"
+                value={downloadPassword}
+                onChange={(e) => setDownloadPassword(e.target.value)}
+                placeholder="Admin download password"
+                className="min-w-[200px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none sm:max-w-xs"
               />
               <button
-                type="submit"
-                disabled={busy}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#F2542D] to-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(242,84,45,0.32)] transition hover:brightness-110 disabled:opacity-50"
-              >
-                <Send className="h-4 w-4" />
-                Send
-              </button>
-            </form>
-
-            {/* One-tap Tactics */}
-            <div className="grid grid-cols-2 gap-2">
-              <button
                 type="button"
-                disabled={busy}
-                onClick={() => submitTurn(`I accept ${price}`)}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2 text-xs font-medium text-zinc-200 transition hover:bg-emerald-500/15 hover:text-emerald-200 disabled:opacity-50"
+                onClick={() => downloadCsv("scores")}
+                className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-zinc-200 hover:bg-white/[0.08]"
               >
-                <Check className="h-3.5 w-3.5" />
-                Accept ₹{price.toLocaleString("en-IN")}
+                <Download className="h-3.5 w-3.5" /> scores.csv
               </button>
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => submitTurn("I am walking away, bye")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2 text-xs font-medium text-zinc-200 transition hover:bg-red-500/15 hover:text-red-200 disabled:opacity-50"
+                onClick={() => downloadCsv("feedback")}
+                className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-zinc-200 hover:bg-white/[0.08]"
               >
-                <Footprints className="h-3.5 w-3.5" />
-                Walk Away
+                <Download className="h-3.5 w-3.5" /> feedback.csv
               </button>
+              {downloadError && <span className="text-xs text-red-400">{downloadError}</span>}
             </div>
-          </section>
-        ) : (
-          reportCard &&
-          activeScenario && (
-            <ReportCard
-              scenario={activeScenario}
-              report={reportCard}
-              history={history}
-              onSaveScore={saveScore}
-              onPlayAgain={() => startRound(selectedId, mock)}
-            />
-          )
-        )}
-
-        {/* Collapsible Turn History while playing */}
-        {gameState?.status === "playing" && history.length > 0 && (
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02]">
             <button
               type="button"
-              onClick={() => setShowHistory((v) => !v)}
-              className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-medium text-zinc-300"
+              onClick={() => setShowAdmin(false)}
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+              aria-label="Close admin panel"
             >
-              <span>Turn history ({history.length})</span>
-              <ChevronDown className={`h-4 w-4 transition ${showHistory ? "rotate-180" : ""}`} />
+              <X className="h-4 w-4" />
             </button>
-            {showHistory && (
-              <div className="space-y-1.5 border-t border-white/[0.08] p-3">
-                {history.map((item, idx) => {
-                  const m = MOOD_THEME[item.state.mood] ?? MOOD_THEME.friendly;
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/35 px-3 py-2 text-xs"
-                    >
-                      <span className="truncate text-zinc-300">
-                        <span className="font-mono-num mr-1.5 text-zinc-500">#{idx + 1}</span>
-                        {item.player_text}
-                      </span>
-                      <span className="font-mono-num shrink-0 text-zinc-100">
-                        ₹{item.state.price.toLocaleString("en-IN")} ·{" "}
-                        <span style={{ color: m.accent }}>{m.label}</span>
-                      </span>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Bleed 12-Column Bento Studio Workspace */}
+      <main className="relative mx-auto grid max-w-[1440px] grid-cols-1 gap-5 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
+        {/* LEFT RAIL (3 cols): Scenario Deck & Guardrails */}
+        <div className="lg:col-span-3">
+          <ScenarioSidebar
+            scenarios={scenarios}
+            selectedId={selectedId}
+            busy={busy}
+            onSelect={(id) => {
+              setSelectedId(id);
+              startRound(id, mock);
+            }}
+          />
+        </div>
+
+        {/* CENTER STAGE (5 cols): Sonic Mood Orb, Seller Speech, Voice & Reply Dock */}
+        <div className="space-y-4 lg:col-span-5">
+          {activeScenario && gameState && (
+            <section className="glass-hud rounded-2xl p-5">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <MoodOrb mood={mood} activeLevel={micLevel} isSpeaking={isSpeaking} size="lg" />
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+                      {activeScenario.title}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Admin CSV Downloads */}
-        {downloadEnabled && (
-          <div className="rounded-2xl border border-white/10 bg-white/[0.02]">
-            <button
-              type="button"
-              onClick={() => setShowAdmin((v) => !v)}
-              className="flex w-full items-center justify-between px-4 py-2.5 text-xs text-zinc-400"
-            >
-              <span>Admin CSV Downloads</span>
-              <ChevronDown className={`h-4 w-4 transition ${showAdmin ? "rotate-180" : ""}`} />
-            </button>
-            {showAdmin && (
-              <div className="space-y-2 border-t border-white/[0.08] p-3.5">
-                <input
-                  type="password"
-                  value={downloadPassword}
-                  onChange={(e) => setDownloadPassword(e.target.value)}
-                  placeholder="Download password"
-                  className="w-full rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => downloadCsv("scores")}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2 text-xs text-zinc-200 hover:bg-white/[0.08]"
-                  >
-                    <Download className="h-3.5 w-3.5" /> scores.csv
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadCsv("feedback")}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2 text-xs text-zinc-200 hover:bg-white/[0.08]"
-                  >
-                    <Download className="h-3.5 w-3.5" /> feedback.csv
-                  </button>
+                    <h2 className="font-display text-2xl font-bold capitalize leading-tight text-white">
+                      {activeScenario.seller_name}
+                    </h2>
+                    <p className="text-xs text-zinc-400">{activeScenario.item}</p>
+                  </div>
                 </div>
-                {downloadError && <p className="text-xs text-red-400">{downloadError}</p>}
+                <span
+                  className="font-mono-num shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider"
+                  style={{
+                    color: moodTheme.accent,
+                    backgroundColor: moodTheme.pillBg,
+                    borderColor: moodTheme.border,
+                  }}
+                >
+                  {moodTheme.label}
+                </span>
               </div>
-            )}
-          </div>
-        )}
-      </div>
-    </main>
+
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-white/[0.08] bg-black/40 p-4">
+                  <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+                    Current Price
+                  </div>
+                  <div className="font-mono-num mt-1 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                    ₹{price.toLocaleString("en-IN")}
+                  </div>
+                  <span
+                    className={`font-mono-num mt-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                      diff > 0
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-white/[0.06] text-zinc-400"
+                    }`}
+                  >
+                    {diff > 0
+                      ? activeScenario.direction === "earn_more"
+                        ? `+₹${diff.toLocaleString("en-IN")} gained`
+                        : `Saved ₹${diff.toLocaleString("en-IN")}`
+                      : "Opening quote"}
+                  </span>
+                </div>
+
+                <div className="rounded-xl border border-white/[0.08] bg-black/40 p-4">
+                  <div className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400">
+                    Seller Patience
+                  </div>
+                  <div className="mt-1 flex items-baseline justify-between">
+                    <span className="font-mono-num text-3xl font-bold text-white">{patience}%</span>
+                    <span className="font-mono-num text-xs text-zinc-400">
+                      Turn {turn}/{maxTurns}
+                    </span>
+                  </div>
+                  <div className="mt-3.5 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{ width: `${patience}%`, backgroundColor: patienceColor }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Seller Passage Card */}
+          {activeScenario && gameState && (
+            <section className="glass-panel rounded-2xl p-5">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-widest">
+                <span className="text-zinc-400">{activeScenario.seller_name} says</span>
+                <span style={{ color: moodTheme.accent }}>{moodTheme.label}</span>
+              </div>
+              <p className="mt-2.5 text-lg font-medium leading-relaxed text-zinc-50">
+                {sellerLine}
+              </p>
+              <AudioPlayer src={audioUrl} accent={moodTheme.accent} onPlayingChange={setIsSpeaking} />
+              {audioWarning && (
+                <p className="mt-2 text-xs text-amber-300/90">Audio unavailable: {audioWarning}</p>
+              )}
+            </section>
+          )}
+
+          {/* Per-turn Voice Feedback */}
+          {history.length > 0 && audioUrl && !feedbackSentTurns[history.length] && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.025] px-3.5 py-2.5">
+              <span className="text-xs text-zinc-400">Did that voice sound convincing?</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => sendFeedback(history.length, true)}
+                  className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-200 hover:bg-emerald-500/15 hover:text-emerald-300"
+                >
+                  <ThumbsUp className="h-3.5 w-3.5" /> Yes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sendFeedback(history.length, false)}
+                  className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-200 hover:bg-red-500/15 hover:text-red-300"
+                >
+                  <ThumbsDown className="h-3.5 w-3.5" /> No
+                </button>
+              </div>
+            </div>
+          )}
+
+          {uncertainMsg && (
+            <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+              {uncertainMsg}
+            </div>
+          )}
+          {errorMsg && (
+            <div className="rounded-xl border border-red-400/35 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Command Dock OR Report Card */}
+          {gameState?.status === "playing" ? (
+            <section className="glass-panel space-y-3 rounded-2xl p-4">
+              {/* Mic Recorder Bar */}
+              <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/45 p-2.5">
+                <button
+                  type="button"
+                  onClick={toggleRecording}
+                  disabled={busy && !recording}
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition ${
+                    recording
+                      ? "bg-red-500 text-white shadow-[0_0_24px_rgba(239,68,68,0.55)]"
+                      : "bg-white/10 text-zinc-100 hover:bg-white/15"
+                  }`}
+                  aria-label={recording ? "Stop recording" : "Start voice recording"}
+                >
+                  {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
+                </button>
+
+                <div className="flex flex-1 items-center gap-1">
+                  {Array.from({ length: 22 }).map((_, i) => {
+                    const h = recording
+                      ? Math.max(5, Math.round(6 + micLevel * (12 + ((i * 5) % 16))))
+                      : 5;
+                    return (
+                      <span
+                        key={i}
+                        className="flex-1 rounded-full transition-all duration-75"
+                        style={{
+                          height: `${h}px`,
+                          backgroundColor: recording ? "#F2542D" : "rgba(255,255,255,0.18)",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+
+                <span className="font-mono-num text-[11px] text-zinc-400">
+                  {recording ? "Listening..." : busy ? "Working..." : "Tap mic"}
+                </span>
+              </div>
+
+              {heardText && (
+                <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+                  <strong className="font-mono-num mr-1.5 uppercase text-emerald-300">Heard:</strong>
+                  {heardText}
+                </div>
+              )}
+
+              {/* Quick Tactic Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {TACTIC_STARTERS.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setTypedText(t.text)}
+                    className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.07]"
+                  >
+                    + {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Input + Send */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitTurn();
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={typedText}
+                  onChange={(e) => setTypedText(e.target.value)}
+                  disabled={busy}
+                  placeholder="Type your offer or reason (e.g. Another shop quoted 1800)"
+                  className="flex-1 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#F2542D] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#F2542D] to-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(242,84,45,0.32)] transition hover:brightness-110 disabled:opacity-50"
+                >
+                  <Send className="h-4 w-4" />
+                  Send
+                </button>
+              </form>
+
+              {/* Accept / Walk Away */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submitTurn(`I accept ${price}`)}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.08] py-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Accept ₹{price.toLocaleString("en-IN")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submitTurn("I am walking away, bye")}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-red-400/25 bg-red-500/[0.08] py-2.5 text-xs font-semibold text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
+                >
+                  <Footprints className="h-3.5 w-3.5" />
+                  Walk Away
+                </button>
+              </div>
+            </section>
+          ) : (
+            reportCard &&
+            activeScenario && (
+              <ReportCard
+                scenario={activeScenario}
+                report={reportCard}
+                history={history}
+                onSaveScore={saveScore}
+                onPlayAgain={() => startRound(selectedId, mock)}
+              />
+            )
+          )}
+        </div>
+
+        {/* RIGHT RAIL (4 cols): Price Trajectory, Leverage Reasons & Live Transcript */}
+        <div className="lg:col-span-4">
+          {activeScenario && (
+            <NegotiationFeed
+              scenario={activeScenario}
+              currentPrice={price}
+              usedReasons={gameState?.used_reasons ?? []}
+              history={history}
+            />
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

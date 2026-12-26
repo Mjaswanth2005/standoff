@@ -52,28 +52,36 @@ export function MoodOrb({
   mood,
   activeLevel = 0,
   isSpeaking = false,
+  size = "lg",
 }: {
   mood: Mood;
   activeLevel?: number;
   isSpeaking?: boolean;
+  size?: "md" | "lg";
 }) {
   const theme = MOOD_THEME[mood] ?? MOOD_THEME.friendly;
-  const boost = isSpeaking ? 1.08 : 1 + activeLevel * 0.18;
+  const boost = isSpeaking ? 1.07 : 1 + activeLevel * 0.16;
+  const outer = size === "lg" ? "h-20 w-20" : "h-14 w-14";
+  const inner = size === "lg" ? "h-16 w-16" : "h-11 w-11";
 
   return (
-    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center">
+    <div className={`relative flex ${outer} shrink-0 items-center justify-center`}>
       <div
-        className="ring-spin absolute inset-[-5px] rounded-full border border-dashed opacity-55"
+        className="ring-spin absolute inset-[-4px] rounded-full border border-dashed opacity-55"
         style={{ borderColor: theme.border }}
       />
       <div
-        className="orb-breathe h-12 w-12 rounded-full transition-transform duration-150"
+        className="absolute inset-1 rounded-full opacity-35 blur-xl transition-colors duration-300"
+        style={{ backgroundColor: theme.accent }}
+      />
+      <div
+        className={`orb-breathe relative ${inner} rounded-full transition-transform duration-150`}
         style={
           {
             "--orb-pulse": theme.pulse,
             transform: `scale(${boost})`,
-            background: `radial-gradient(circle at 30% 28%, #ffffff 0%, ${theme.accent} 46%, rgba(10,10,13,0.92) 100%)`,
-            boxShadow: `0 0 ${isSpeaking ? 34 : 24}px ${theme.glow}, inset 0 0 10px rgba(255,255,255,0.45)`,
+            background: `radial-gradient(circle at 30% 28%, #ffffff 0%, ${theme.accent} 46%, rgba(7,7,10,0.95) 100%)`,
+            boxShadow: `0 0 ${isSpeaking ? 38 : 26}px ${theme.glow}, inset 0 0 12px rgba(255,255,255,0.45)`,
           } as React.CSSProperties
         }
       />

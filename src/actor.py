@@ -160,7 +160,7 @@ def write_line(
     )
     status = state.get("status", "playing")
     status_rule = (
-        "Confirm the deal warmly at the exact final price."
+        "Confirm the deal in natural everyday Hindi-English at the exact final price (never echo prompt words like 'warmly confirm')."
         if status == "deal"
         else "Politely end the negotiation without a deal while stating your final price."
         if status == "no_deal"
