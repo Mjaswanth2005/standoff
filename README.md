@@ -41,5 +41,5 @@ The Python engine is the only code that changes prices or ends a game. The selle
 
 Speech is cached in `.cache` by a hash of the text and all voice settings.
 
-Live app: _add deployment link here_  
+Live app: https://standoff-five.vercel.app  
 Demo video: _add demo link here_
