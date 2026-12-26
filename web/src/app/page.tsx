@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
   Download,
   Footprints,
   Mic,
@@ -21,16 +22,25 @@ import { ScenarioSidebar } from "@/components/ScenarioSidebar";
 import type { GameState, ReportCard as ReportCardType, Scenario, TurnEntry } from "@/lib/types";
 import { startWavRecorder, type ActiveRecorder } from "@/lib/wavRecorder";
 
-const TACTIC_STARTERS = [
+const PAY_LESS_STARTERS = [
   { label: "Competitor quote", text: "Another shop quoted much less (competitor)" },
   { label: "Tight budget", text: "My budget is really tight right now" },
   { label: "Point out defect", text: "There is a defect here, please reduce the price" },
 ];
 
+const EARN_MORE_STARTERS = [
+  { label: "Competing offer", text: "I have another competitor offer paying more" },
+  { label: "Loyalty & commitment", text: "With my loyalty and skills, I expect a higher offer" },
+  { label: "Extra responsibilities", text: "I can take on bulk extra scope for a better salary" },
+];
+
+const MAX_RECORD_SECONDS = 30;
+
 export default function HomePage() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [selectedId, setSelectedId] = useState<string>("scooter");
   const [mock, setMock] = useState<boolean>(false);
+  const [showMockToggle, setShowMockToggle] = useState<boolean>(false);
   const [downloadEnabled, setDownloadEnabled] = useState<boolean>(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -51,13 +61,23 @@ export default function HomePage() {
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
   const [micLevel, setMicLevel] = useState(0);
   const recorderRef = useRef<ActiveRecorder | null>(null);
+  const sessionRef = useRef<{ id: string | null; token: string | null; mock: boolean }>({
+    id: null,
+    token: null,
+    mock: false,
+  });
 
   const [feedbackSentTurns, setFeedbackSentTurns] = useState<Record<number, boolean>>({});
   const [showAdmin, setShowAdmin] = useState(false);
   const [downloadPassword, setDownloadPassword] = useState("");
   const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    sessionRef.current = { id: sessionId, token: sessionToken, mock };
+  }, [sessionId, sessionToken, mock]);
 
   const startRound = useCallback(async (scenarioId: string, useMock: boolean) => {
     setBusy(true);
@@ -95,6 +115,9 @@ export default function HomePage() {
     let cancelled = false;
     async function init() {
       try {
+        const params = new URLSearchParams(window.location.search);
+        const devMode = params.get("dev") === "1" || params.get("mock") === "1";
+
         const [healthRes, scenRes] = await Promise.all([
           fetch("/api/health"),
           fetch("/api/scenarios"),
@@ -102,8 +125,9 @@ export default function HomePage() {
         const health = await healthRes.json();
         const scenList: Scenario[] = await scenRes.json();
         if (cancelled) return;
-        const defaultMock = !health.has_api_key;
+        const defaultMock = !health.has_api_key || params.get("mock") === "1";
         setMock(defaultMock);
+        setShowMockToggle(!health.has_api_key || devMode);
         setDownloadEnabled(Boolean(health.download_enabled));
         setScenarios(scenList);
         const initialId = scenList.find((s) => s.id === "scooter")?.id ?? scenList[0]?.id;
@@ -121,9 +145,41 @@ export default function HomePage() {
     };
   }, [startRound]);
 
+  const stopAndTranscribe = useCallback(async () => {
+    const rec = recorderRef.current;
+    recorderRef.current = null;
+    setRecording(false);
+    setRecordSeconds(0);
+    const { id: sid, token: stoken, mock: useMock } = sessionRef.current;
+    if (!rec || !sid) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const wavBlob = await rec.stop();
+      const form = new FormData();
+      form.append("file", wavBlob, "reply.wav");
+      form.append("mock", String(useMock));
+      if (stoken) form.append("session_token", stoken);
+      const res = await fetch(`/api/game/${sid}/transcribe`, {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Transcription failed");
+      // Clear stale typed text so spoken transcript is never overwritten
+      setTypedText("");
+      setHeardText(data.transcript || "");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Microphone error");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!recording) {
       setMicLevel(0);
+      setRecordSeconds(0);
       return;
     }
     let raf = 0;
@@ -132,52 +188,47 @@ export default function HomePage() {
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [recording]);
+
+    const timer = setInterval(() => {
+      setRecordSeconds((prev) => {
+        if (prev + 1 >= MAX_RECORD_SECONDS) {
+          void stopAndTranscribe();
+          return MAX_RECORD_SECONDS;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+    };
+  }, [recording, stopAndTranscribe]);
 
   const toggleRecording = async () => {
     if (recording) {
-      const rec = recorderRef.current;
-      recorderRef.current = null;
-      setRecording(false);
-      if (!rec || !sessionId) return;
-      setBusy(true);
-      setErrorMsg(null);
-      try {
-        const wavBlob = await rec.stop();
-        const form = new FormData();
-        form.append("file", wavBlob, "reply.wav");
-        form.append("mock", String(mock));
-        if (sessionToken) form.append("session_token", sessionToken);
-        const res = await fetch(`/api/game/${sessionId}/transcribe`, {
-          method: "POST",
-          body: form,
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Transcription failed");
-        setHeardText(data.transcript || "");
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : "Microphone error");
-      } finally {
-        setBusy(false);
-      }
+      await stopAndTranscribe();
       return;
     }
-
     try {
       setErrorMsg(null);
       const rec = await startWavRecorder();
       recorderRef.current = rec;
+      setRecordSeconds(0);
       setRecording(true);
     } catch {
       setErrorMsg("Microphone access denied or unavailable.");
     }
   };
 
-  const submitTurn = async (textOverride?: string) => {
+  const submitTurn = async (options?: {
+    textOverride?: string;
+    directAction?: "accept" | "walk_away";
+  }) => {
     if (!sessionId) return;
-    const text = (textOverride ?? (typedText.trim() || heardText.trim())).trim();
-    if (!text) {
+    const directAction = options?.directAction;
+    const text = (options?.textOverride ?? (heardText.trim() || typedText.trim())).trim();
+    if (!text && !directAction) {
       setErrorMsg("Record your voice or type an offer first.");
       return;
     }
@@ -188,7 +239,12 @@ export default function HomePage() {
       const res = await fetch(`/api/game/${sessionId}/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ player_text: text, mock, session_token: sessionToken }),
+        body: JSON.stringify({
+          player_text: text,
+          mock,
+          session_token: sessionToken,
+          direct_action: directAction ?? null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Turn failed");
@@ -267,6 +323,8 @@ export default function HomePage() {
     activeScenario?.direction === "earn_more" ? price - opening : opening - price;
   const patienceColor =
     patience >= 60 ? "#10B981" : patience >= 30 ? "#F59E0B" : "#EF4444";
+  const starters =
+    activeScenario?.direction === "earn_more" ? EARN_MORE_STARTERS : PAY_LESS_STARTERS;
 
   return (
     <div className="bg-studio-grid relative min-h-screen overflow-x-hidden bg-[#07070A] text-zinc-100">
@@ -304,21 +362,23 @@ export default function HomePage() {
 
           {/* Right Controls */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const nextMock = !mock;
-                setMock(nextMock);
-                startRound(selectedId, nextMock);
-              }}
-              className={`font-mono-num rounded-xl border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition ${
-                mock
-                  ? "border-white/15 bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]"
-                  : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20"
-              }`}
-            >
-              {mock ? "Mock Mode" : "Sarvam Live"}
-            </button>
+            {showMockToggle && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMock = !mock;
+                  setMock(nextMock);
+                  startRound(selectedId, nextMock);
+                }}
+                className={`font-mono-num rounded-xl border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition ${
+                  mock
+                    ? "border-white/15 bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]"
+                    : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20"
+                }`}
+              >
+                {mock ? "Mock Mode" : "Sarvam Live"}
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
@@ -383,9 +443,33 @@ export default function HomePage() {
       )}
 
       {/* Full-Bleed 12-Column Bento Studio Workspace */}
-      <main className="relative mx-auto grid max-w-[1440px] grid-cols-1 gap-5 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
-        {/* LEFT RAIL (3 cols): Scenario Deck & Guardrails */}
-        <div className="lg:col-span-3">
+      <main className="relative mx-auto grid max-w-[1440px] grid-cols-1 gap-5 px-4 py-4 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-6">
+        {/* Compact Mobile Scenario Selector (above stage on phones only) */}
+        <div className="lg:hidden">
+          <div className="relative">
+            <select
+              aria-label="Choose scenario"
+              value={selectedId}
+              disabled={busy}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedId(nextId);
+                startRound(nextId, mock);
+              }}
+              className="w-full appearance-none rounded-xl border border-white/15 bg-[#111218] px-3.5 py-2.5 pr-9 text-sm font-medium text-white focus:border-[#F2542D] focus:outline-none"
+            >
+              {scenarios.map((s) => (
+                <option key={s.id} value={s.id} className="bg-[#111218] text-white">
+                  {s.title} · ₹{s.opening_price.toLocaleString("en-IN")}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          </div>
+        </div>
+
+        {/* LEFT RAIL (3 cols desktop, order-2 on phone so stage & mic stay at top) */}
+        <div className="order-2 hidden lg:order-1 lg:col-span-3 lg:block">
           <ScenarioSidebar
             scenarios={scenarios}
             selectedId={selectedId}
@@ -397,8 +481,8 @@ export default function HomePage() {
           />
         </div>
 
-        {/* CENTER STAGE (5 cols): Sonic Mood Orb, Seller Speech, Voice & Reply Dock */}
-        <div className="space-y-4 lg:col-span-5">
+        {/* CENTER STAGE (5 cols desktop, order-1 on phone) */}
+        <div className="order-1 space-y-4 lg:order-2 lg:col-span-5">
           {activeScenario && gameState && (
             <section className="glass-hud rounded-2xl p-5">
               <div className="flex items-center justify-between gap-4">
@@ -524,7 +608,7 @@ export default function HomePage() {
           {/* Command Dock OR Report Card */}
           {gameState?.status === "playing" ? (
             <section className="glass-panel space-y-3 rounded-2xl p-4">
-              {/* Mic Recorder Bar */}
+              {/* Mic Recorder Bar with 30s Cap */}
               <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/45 p-2.5">
                 <button
                   type="button"
@@ -559,25 +643,42 @@ export default function HomePage() {
                 </div>
 
                 <span className="font-mono-num text-[11px] text-zinc-400">
-                  {recording ? "Listening..." : busy ? "Working..." : "Tap mic"}
+                  {recording
+                    ? `00:${String(recordSeconds).padStart(2, "0")} / 00:30`
+                    : busy
+                    ? "Working..."
+                    : "Tap mic"}
                 </span>
               </div>
 
               {heardText && (
-                <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
-                  <strong className="font-mono-num mr-1.5 uppercase text-emerald-300">Heard:</strong>
-                  {heardText}
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+                  <span>
+                    <strong className="font-mono-num mr-1.5 uppercase text-emerald-300">Heard:</strong>
+                    {heardText}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHeardText("")}
+                    className="rounded p-0.5 text-emerald-300 hover:bg-emerald-500/20"
+                    aria-label="Clear voice transcript"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               )}
 
-              {/* Quick Tactic Chips */}
+              {/* Direction-aware Quick Tactic Chips */}
               <div className="flex flex-wrap gap-1.5">
-                {TACTIC_STARTERS.map((t) => (
+                {starters.map((t) => (
                   <button
                     key={t.label}
                     type="button"
                     disabled={busy}
-                    onClick={() => setTypedText(t.text)}
+                    onClick={() => {
+                      setHeardText("");
+                      setTypedText(t.text);
+                    }}
                     className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.07]"
                   >
                     + {t.label}
@@ -595,8 +696,12 @@ export default function HomePage() {
               >
                 <input
                   type="text"
+                  maxLength={500}
                   value={typedText}
-                  onChange={(e) => setTypedText(e.target.value)}
+                  onChange={(e) => {
+                    if (heardText) setHeardText("");
+                    setTypedText(e.target.value);
+                  }}
                   disabled={busy}
                   placeholder="Type your offer or reason (e.g. Another shop quoted 1800)"
                   className="flex-1 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#F2542D] focus:outline-none"
@@ -611,12 +716,17 @@ export default function HomePage() {
                 </button>
               </form>
 
-              {/* Accept / Walk Away */}
+              {/* Direct Accept / Walk Away (no AI NLU needed) */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => submitTurn(`I accept ${price}`)}
+                  onClick={() =>
+                    submitTurn({
+                      textOverride: `Accept ₹${price.toLocaleString("en-IN")}`,
+                      directAction: "accept",
+                    })
+                  }
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.08] py-2.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
                 >
                   <Check className="h-3.5 w-3.5" />
@@ -625,7 +735,12 @@ export default function HomePage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => submitTurn("I am walking away, bye")}
+                  onClick={() =>
+                    submitTurn({
+                      textOverride: "Walk away",
+                      directAction: "walk_away",
+                    })
+                  }
                   className="flex items-center justify-center gap-1.5 rounded-xl border border-red-400/25 bg-red-500/[0.08] py-2.5 text-xs font-semibold text-red-200 transition hover:bg-red-500/20 disabled:opacity-50"
                 >
                   <Footprints className="h-3.5 w-3.5" />
@@ -647,8 +762,8 @@ export default function HomePage() {
           )}
         </div>
 
-        {/* RIGHT RAIL (4 cols): Price Trajectory, Leverage Reasons & Live Transcript */}
-        <div className="lg:col-span-4">
+        {/* RIGHT RAIL (4 cols desktop, order-3 on phone) */}
+        <div className="order-3 lg:col-span-4">
           {activeScenario && (
             <NegotiationFeed
               scenario={activeScenario}

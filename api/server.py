@@ -11,7 +11,9 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from io import StringIO
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -20,7 +22,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from src.actor import extract_offer, parse_local_move, write_line
-from src.client import CACHE_DIR, CreditLimitError, DATA_DIR
+from src.client import CACHE_DIR, CreditLimitError, DATA_DIR, _upstash_cmd
 from src.ears import transcribe
 from src.engine import apply_move, apply_politely, create_state, load_scenarios, money_score
 from src.referee import classify_move
@@ -77,16 +79,21 @@ def _verify_session(token: str | None) -> dict | None:
 
 
 def _get_session(session_id: str, session_token: str | None) -> dict | None:
-    with _SESSIONS_LOCK:
-        session = _SESSIONS.get(session_id)
-        if session is not None:
-            return session
     recovered = _verify_session(session_token)
-    if recovered is not None:
-        with _SESSIONS_LOCK:
+    with _SESSIONS_LOCK:
+        mem = _SESSIONS.get(session_id)
+        if mem is not None and recovered is not None:
+            mem_turn = int(mem.get("state", {}).get("turn", 0))
+            rec_turn = int(recovered.get("state", {}).get("turn", 0))
+            chosen = dict(recovered) if rec_turn >= mem_turn else dict(mem)
+            chosen["score_saved"] = bool(mem.get("score_saved") or recovered.get("score_saved"))
+            chosen["game_counted"] = bool(mem.get("game_counted") or recovered.get("game_counted"))
+            _SESSIONS[session_id] = chosen
+            return chosen
+        if recovered is not None:
             _SESSIONS[session_id] = recovered
-        return recovered
-    return None
+            return recovered
+        return mem
 
 app = FastAPI(title="Standoff API")
 app.add_middleware(
@@ -103,9 +110,10 @@ class StartRequest(BaseModel):
 
 
 class TurnRequest(BaseModel):
-    player_text: str
+    player_text: str = ""
     mock: bool = False
     session_token: str | None = None
+    direct_action: Literal["accept", "walk_away"] | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -118,6 +126,11 @@ class ScoreRequest(BaseModel):
     session_id: str
     nickname: str = ""
     session_token: str | None = None
+
+
+_MAX_TEXT_LEN = 500
+_MAX_NICKNAME_LEN = 40
+_MAX_AUDIO_BYTES = 5 * 1024 * 1024
 
 
 def _public_scenario(scenario: dict) -> dict:
@@ -144,6 +157,12 @@ def _append_csv(path: Path, fieldnames: list[str], row: dict) -> None:
 
 def _read_daily_count() -> int:
     today = date.today().isoformat()
+    remote = _upstash_cmd(["GET", f"standoff:daily:{today}"])
+    if remote is not None:
+        try:
+            return int(remote)
+        except (TypeError, ValueError):
+            pass
     with _DAILY_LOCK:
         if not DAILY_GAMES.exists():
             return 0
@@ -158,6 +177,13 @@ def _read_daily_count() -> int:
 
 def _increment_daily_count() -> int:
     today = date.today().isoformat()
+    remote = _upstash_cmd(["INCR", f"standoff:daily:{today}"])
+    if remote is not None:
+        _upstash_cmd(["EXPIRE", f"standoff:daily:{today}", 172800])
+        try:
+            return int(remote)
+        except (TypeError, ValueError):
+            pass
     with _DAILY_LOCK:
         count = 0
         if DAILY_GAMES.exists():
@@ -170,6 +196,25 @@ def _increment_daily_count() -> int:
         count += 1
         DAILY_GAMES.write_text(json.dumps({"date": today, "count": count}), encoding="utf-8")
         return count
+
+
+def _next_player_game_number(nickname: str) -> int:
+    norm = nickname.strip().lower() or "anonymous"
+    remote = _upstash_cmd(["HINCRBY", "standoff:player_games", norm, 1])
+    if remote is not None:
+        try:
+            return int(remote)
+        except (TypeError, ValueError):
+            pass
+    with _CSV_LOCK:
+        if not SCORES.exists():
+            return 1
+        with SCORES.open("r", newline="", encoding="utf-8") as handle:
+            existing = sum(
+                1 for row in csv.DictReader(handle)
+                if (row.get("nickname") or "").strip().lower() == norm
+            )
+        return existing + 1
 
 
 def _safe_speak(text: str, mood: str, speaker: str, mock: bool) -> tuple[str | None, str | None]:
@@ -289,9 +334,13 @@ async def transcribe_audio(
     temp = DATA_DIR / f"upload_{uuid.uuid4().hex}.wav"
     try:
         content = await file.read()
+        if len(content) > _MAX_AUDIO_BYTES:
+            raise HTTPException(status_code=413, detail="Audio file is too large (max 5 MB).")
         temp.write_bytes(content)
         transcript = transcribe(temp)
         return {"transcript": transcript}
+    except HTTPException:
+        raise
     except CreditLimitError as exc:
         raise HTTPException(status_code=402, detail=str(exc)) from exc
     except Exception as exc:
@@ -303,8 +352,14 @@ async def transcribe_audio(
 @app.post("/api/game/{session_id}/turn")
 def play_turn(session_id: str, req: TurnRequest) -> dict:
     player_text = req.player_text.strip()
-    if not player_text:
+    if len(player_text) > _MAX_TEXT_LEN:
+        raise HTTPException(status_code=400, detail="Message is too long (max 500 characters).")
+    if not player_text and not req.direct_action:
         raise HTTPException(status_code=400, detail="Player message cannot be empty")
+    if req.direct_action == "accept" and not player_text:
+        player_text = "Accepted current offer"
+    elif req.direct_action == "walk_away" and not player_text:
+        player_text = "Walked away"
 
     session = _get_session(session_id, req.session_token)
     if not session:
@@ -329,7 +384,11 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                 _SESSIONS[session_id]["game_counted"] = True
 
     try:
-        if req.mock:
+        if req.direct_action == "accept":
+            move = {"accept": True}
+        elif req.direct_action == "walk_away":
+            move = {"walk_away": True}
+        elif req.mock:
             move = parse_local_move(player_text, state["price"], use_api=False)
         else:
             referee_state = {
@@ -404,22 +463,22 @@ def get_audio(digest: str):
 
 @app.post("/api/feedback")
 def save_feedback(req: FeedbackRequest) -> dict:
-    _append_csv(
-        FEEDBACK,
-        ["timestamp", "mood", "model", "speaker", "convincing"],
-        {
-            "timestamp": date.today().isoformat(),
-            "mood": req.mood,
-            "model": os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash",
-            "speaker": req.speaker,
-            "convincing": "yes" if req.convincing else "no",
-        },
-    )
+    row = {
+        "timestamp": date.today().isoformat(),
+        "mood": req.mood,
+        "model": os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash",
+        "speaker": req.speaker,
+        "convincing": "yes" if req.convincing else "no",
+    }
+    _append_csv(FEEDBACK, ["timestamp", "mood", "model", "speaker", "convincing"], row)
+    _upstash_cmd(["RPUSH", "standoff:feedback", json.dumps(row)])
     return {"saved": True}
 
 
 @app.post("/api/score")
 def save_score(req: ScoreRequest) -> dict:
+    if len(req.nickname.strip()) > _MAX_NICKNAME_LEN:
+        raise HTTPException(status_code=400, detail="Nickname is too long (max 40 characters).")
     session = _get_session(req.session_id, req.session_token)
     if not session:
         raise HTTPException(status_code=404, detail="Game session not found")
@@ -432,20 +491,23 @@ def save_score(req: ScoreRequest) -> dict:
         scenario_id = session["scenario_id"]
         session["score_saved"] = True
 
+    clean_nick = _sanitize_csv_cell(req.nickname or "anonymous")
+    row = {
+        "nickname": clean_nick,
+        "scenario": scenario_id,
+        "score": report["score"],
+        "paid": report["final_price"],
+        "opening": report["opening_price"],
+        "limit": report["limit"],
+        "game_number": _next_player_game_number(clean_nick),
+        "date": date.today().isoformat(),
+    }
     _append_csv(
         SCORES,
         ["nickname", "scenario", "score", "paid", "opening", "limit", "game_number", "date"],
-        {
-            "nickname": _sanitize_csv_cell(req.nickname or "anonymous"),
-            "scenario": scenario_id,
-            "score": report["score"],
-            "paid": report["final_price"],
-            "opening": report["opening_price"],
-            "limit": report["limit"],
-            "game_number": _read_daily_count(),
-            "date": date.today().isoformat(),
-        },
+        row,
     )
+    _upstash_cmd(["RPUSH", "standoff:scores", json.dumps(row)])
     return {"saved": True}
 
 
@@ -456,8 +518,29 @@ def download_csv(kind: str, x_download_password: str | None = Header(default=Non
         raise HTTPException(status_code=404, detail="Downloads are disabled")
     if x_download_password != expected:
         raise HTTPException(status_code=403, detail="Invalid download password")
-    target = SCORES if kind == "scores" else (FEEDBACK if kind == "feedback" else None)
-    if target is None or not target.exists():
+    if kind not in ("scores", "feedback"):
+        raise HTTPException(status_code=404, detail="CSV not found")
+
+    remote_rows = _upstash_cmd(["LRANGE", f"standoff:{kind}", 0, -1])
+    if isinstance(remote_rows, list) and remote_rows:
+        fieldnames = (
+            ["nickname", "scenario", "score", "paid", "opening", "limit", "game_number", "date"]
+            if kind == "scores"
+            else ["timestamp", "mood", "model", "speaker", "convincing"]
+        )
+        buf = StringIO()
+        writer = csv.DictWriter(buf, fieldnames=fieldnames)
+        writer.writeheader()
+        for raw in remote_rows:
+            writer.writerow(json.loads(raw))
+        return Response(
+            content=buf.getvalue().encode("utf-8"),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{kind}.csv"'},
+        )
+
+    target = SCORES if kind == "scores" else FEEDBACK
+    if not target.exists():
         raise HTTPException(status_code=404, detail="CSV not found")
     return Response(
         content=target.read_bytes(),

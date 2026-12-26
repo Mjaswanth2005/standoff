@@ -48,6 +48,13 @@ def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str
     return f"मैं {price} rupees ले {verb}।"
 
 
+_NON_PRICE_UNITS = (
+    "saal", "साल", "year", "years", "yr", "yrs", "month", "months", "mahine", "महीने",
+    "day", "days", "din", "दिन", "min", "mins", "minute", "minutes", "km", "star", "stars",
+    "people", "log", "लोग", "bar", "baar", "बार", "time", "times",
+)
+
+
 def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | None:
     lowered = text.lower().replace(",", "")
 
@@ -60,14 +67,31 @@ def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | 
     if hazaar_match:
         return int(float(hazaar_match.group(1)) * 1000)
 
-    digits = re.findall(r"\b\d+(?:\.\d+)?\b", lowered)
-    if digits:
-        value = float(digits[-1])
+    # Strip non-price counts like "5 साल" or "5 years" before scanning digits
+    cleaned = re.sub(
+        rf"\b\d+(?:\.\d+)?\s*(?:{'|'.join(_NON_PRICE_UNITS)})\b",
+        " ",
+        lowered,
+    )
+    digits = re.findall(r"\b\d+(?:\.\d+)?\b", cleaned)
+    if len(digits) == 1:
+        value = float(digits[0])
+        # Small bare numbers (< 100) on big-ticket items may be counts or shorthand ("2" for 2000): ask 105B when live
         if 0 < value < 100 and current_price >= 500 and not any(
-            w in lowered for w in ("sau", "rupee", "rupees", "rs", "₹")
+            w in cleaned for w in ("sau", "rupee", "rupees", "rs", "₹")
         ):
-            value *= 1000
+            if use_api:
+                return _chat_offer(text, current_price)
+            return None
         return int(value)
+    if len(digits) > 1:
+        if use_api:
+            return _chat_offer(text, current_price)
+        for d in digits:
+            val = int(float(d))
+            if val != current_price:
+                return val
+        return int(float(digits[0]))
 
     word_map = {
         "saath": 60,
@@ -82,13 +106,17 @@ def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | 
 
     if not use_api:
         return None
-    return _chat_offer(text)
+    return _chat_offer(text, current_price)
 
 
 def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -> dict:
     lowered = text.lower()
+    offer = extract_offer(text, current_price, use_api=use_api)
+    wants_accept = any(word in lowered for word in ("accept", "deal", "done"))
+    if offer is not None and current_price and offer != current_price:
+        wants_accept = False
     return {
-        "offer": extract_offer(text, current_price, use_api=use_api),
+        "offer": offer,
         "reason": next(
             (
                 reason
@@ -98,7 +126,7 @@ def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -
             None,
         ),
         "walk_away": any(word in lowered for word in ("walk away", "walk", "leaving", "bye")),
-        "accept": any(word in lowered for word in ("accept", "deal", "done")),
+        "accept": wants_accept,
         "rude": any(word in lowered for word in ("stupid", "idiot", "ignore")),
     }
 
@@ -111,7 +139,7 @@ def _strip_code_fences(content: str) -> str:
     return stripped.strip()
 
 
-def _chat_offer(text: str) -> int | None:
+def _chat_offer(text: str, current_price: int = 0) -> int | None:
     credits = estimate_credits(llm_calls=1)
     ensure_credit_limit(credits)
     try:
@@ -120,7 +148,15 @@ def _chat_offer(text: str) -> int | None:
             client.chat.completions_v2,
             model="sarvam-105b-conversations",
             messages=[
-                {"role": "system", "content": "Extract only the bargaining offer as JSON. Return {\"offer\": number or null}. Digits or spoken Indian numbers are allowed."},
+                {
+                    "role": "system",
+                    "content": (
+                        "Extract ONLY the player's proposed counter-offer price as JSON: {\"offer\": number or null}. "
+                        f"The seller's current quoted price is {current_price}. If the player merely cites {current_price} "
+                        "(e.g., 'you said 2400, do 1800'), return the player's proposed price (1800), NOT the seller's quote. "
+                        "Return null for non-price numbers like years/duration/counts ('5 years customer')."
+                    ),
+                },
                 {"role": "user", "content": text},
             ],
             temperature=0,

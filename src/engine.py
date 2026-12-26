@@ -74,10 +74,16 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
     next_state["turn"] = int(next_state["turn"]) + 1
     next_state["offer"] = offer
 
+    is_counter_accept = bool(
+        move.get("accept")
+        and offer is not None
+        and (int(offer) < price if is_pay_less else int(offer) > price)
+    )
+
     if move.get("rude"):
         next_state["patience"] = max(0, int(next_state["patience"]) - 30)
         next_state["mood"] = "annoyed"
-    elif move.get("accept"):
+    elif move.get("accept") and not is_counter_accept:
         next_state["status"] = "deal"
         next_state["mood"] = "pleased"
         next_state["offer"] = price

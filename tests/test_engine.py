@@ -122,3 +122,15 @@ def test_earn_more_highball_at_zero_patience_is_no_deal():
     state = apply_move(EARN, state, {"offer": 99999})
     assert state["patience"] == 0
     assert state["status"] == "no_deal"
+
+
+def test_counter_offer_with_accept_flag_does_not_deal_at_full_price():
+    state = create_state(SCENARIO)
+    state = apply_move(SCENARIO, state, {"accept": True, "offer": 1800})
+    assert state["status"] == "playing"
+    assert state["price"] == 2300
+
+    earn_state = create_state(EARN)
+    earn_state = apply_move(EARN, earn_state, {"accept": True, "offer": 28000})
+    assert earn_state["status"] == "playing"
+    assert earn_state["price"] == 26000

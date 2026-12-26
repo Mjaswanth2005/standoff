@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import os
 import random
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -56,6 +58,27 @@ def estimate_credits(text: str | None = None, audio_seconds: float = 0, llm_call
     return llm_calls * 0.01
 
 
+def _upstash_cmd(args: list[str | int | float]):
+    url = os.getenv("UPSTASH_REDIS_REST_URL")
+    token = os.getenv("UPSTASH_REDIS_REST_TOKEN")
+    if not url or not token:
+        return None
+    try:
+        req = urllib.request.Request(
+            url.rstrip("/"),
+            data=json.dumps(args).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("result")
+    except Exception:
+        return None
+
+
 def log_cost(entry: dict, csv_path: str | Path | None = None) -> None:
     path = Path(csv_path) if csv_path is not None else DATA_DIR / "cost.csv"
     with _COST_LOCK:
@@ -66,9 +89,18 @@ def log_cost(entry: dict, csv_path: str | Path | None = None) -> None:
             if not exists:
                 writer.writeheader()
             writer.writerow(entry)
+    if csv_path is None:
+        _upstash_cmd(["INCRBYFLOAT", "standoff:credits_total", float(entry["estimated_credits"])])
 
 
 def credit_total(csv_path: str | Path | None = None) -> float:
+    if csv_path is None:
+        remote = _upstash_cmd(["GET", "standoff:credits_total"])
+        if remote is not None:
+            try:
+                return float(remote)
+            except (TypeError, ValueError):
+                pass
     path = Path(csv_path) if csv_path is not None else DATA_DIR / "cost.csv"
     with _COST_LOCK:
         if not path.exists():

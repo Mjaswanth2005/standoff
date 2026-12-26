@@ -19,7 +19,10 @@ def classify_move(state: dict, mock: bool = False) -> dict:
         },
         "accept": {
             "type": "noul",
-            "instructions": "Did the player accept the current offer or agree to the deal?",
+            "instructions": (
+                "Did the player unconditionally agree to the seller's CURRENT price without asking for a lower/different price? "
+                "Answer false if they named a different price (e.g. '1800 deal', '1800 में कर दो')."
+            ),
         },
         "rude": {
             "type": "noul",

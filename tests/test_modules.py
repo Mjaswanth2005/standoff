@@ -16,10 +16,11 @@ from src.engine import load_scenarios
 
 def test_extract_offer_respects_context_and_hindi_words():
     assert actor.extract_offer("90 rupees", 180, use_api=False) == 90
-    assert actor.extract_offer("2", 2400, use_api=False) == 2000
     assert actor.extract_offer("saath", 180, use_api=False) == 60
     assert actor.extract_offer("dedh hazaar", 2400, use_api=False) == 1500
     assert actor.extract_offer("2 hazaar", 2400, use_api=False) == 2000
+    assert actor.extract_offer("5 साल से customer", 2400, use_api=False) is None
+    assert actor.extract_offer("1800 में कर दो, आपने 2400 बोला", 2400, use_api=False) == 1800
 
 
 def test_parse_local_move():
@@ -27,6 +28,10 @@ def test_parse_local_move():
     assert move["reason"] == "competitor"
     assert move["offer"] == 1800
     assert move["accept"] is False
+
+    counter_deal = actor.parse_local_move("1800, deal", 2400, use_api=False)
+    assert counter_deal["offer"] == 1800
+    assert counter_deal["accept"] is False
 
 
 def test_write_line_mock_devanagari_and_direction():
@@ -243,3 +248,58 @@ def test_api_stateless_session_token_recovers_after_memory_clear(tmp_path, monke
     )
     assert turn1.status_code == 200
     assert turn1.json()["state"]["price"] == 2200
+
+    # Simulate stale server instance holding turn 0 while client sends turn 1 token
+    server._SESSIONS[session_id]["state"]["turn"] = 0
+    server._SESSIONS[session_id]["state"]["price"] = 2400
+    turn2 = api_client.post(
+        f"/api/game/{session_id}/turn",
+        json={"player_text": "accept", "mock": True, "session_token": turn1.json()["session_token"]},
+    )
+    assert turn2.status_code == 200
+    assert turn2.json()["state"]["turn"] == 2
+    assert turn2.json()["state"]["price"] == 2200
+
+
+def test_api_direct_actions_limits_and_per_player_game_numbers(tmp_path, monkeypatch):
+    import csv
+    from api import server
+
+    scores_file = tmp_path / "scores.csv"
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    monkeypatch.setattr(server, "SCORES", scores_file)
+
+    # Oversized text rejected
+    api_client = TestClient(app)
+    s1 = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    too_long = api_client.post(
+        f"/api/game/{s1['session_id']}/turn",
+        json={"player_text": "x" * 501, "mock": True, "session_token": s1["session_token"]},
+    )
+    assert too_long.status_code == 400
+
+    # Direct accept works without calling classify_move even if mock=False
+    monkeypatch.setattr(server, "classify_move", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not call AI")))
+    monkeypatch.setattr(server, "write_line", lambda *a, **kw: "ठीक है, 2400 में पक्की।")
+    monkeypatch.setattr(server, "_safe_speak", lambda *a, **kw: (None, None))
+    direct = api_client.post(
+        f"/api/game/{s1['session_id']}/turn",
+        json={"player_text": "Accept", "mock": False, "direct_action": "accept", "session_token": s1["session_token"]},
+    )
+    assert direct.status_code == 200
+    assert direct.json()["state"]["status"] == "deal"
+
+    # Per-player game_number counts separately
+    assert api_client.post("/api/score", json={"session_id": s1["session_id"], "nickname": "Alice", "session_token": direct.json()["session_token"]}).status_code == 200
+
+    s2 = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    d2 = api_client.post(f"/api/game/{s2['session_id']}/turn", json={"direct_action": "accept", "mock": True, "session_token": s2["session_token"]}).json()
+    assert api_client.post("/api/score", json={"session_id": s2["session_id"], "nickname": "Bob", "session_token": d2["session_token"]}).status_code == 200
+
+    s3 = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    d3 = api_client.post(f"/api/game/{s3['session_id']}/turn", json={"direct_action": "accept", "mock": True, "session_token": s3["session_token"]}).json()
+    assert api_client.post("/api/score", json={"session_id": s3["session_id"], "nickname": "alice", "session_token": d3["session_token"]}).status_code == 200
+
+    with scores_file.open("r", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [r["game_number"] for r in rows] == ["1", "1", "2"]
