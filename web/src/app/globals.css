@@ -1,14 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #07070a;
-  --bg-surface: #111218;
-  --accent-ember: #f2542d;
+  --bg-canvas: #111113;
+  --bg-panel: #18181b;
+  --border-hairline: #222226;
+  --border-strong: #2e2e32;
 }
 
 html,
 body {
-  background-color: #07070a;
+  background-color: #111113;
   color: #f4f4f5;
   font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -16,6 +17,7 @@ body {
 
 .font-display {
   font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  letter-spacing: -0.03em;
 }
 
 .font-mono-num {
@@ -23,53 +25,41 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Aura-style architectural hairline dot grid */
-.bg-studio-grid {
-  background-image:
-    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-  background-size: 24px 24px;
+/* beautifului.dev inspired subtle diagonal hatch for empty/placeholder stage textures */
+.bg-hatched {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.022),
+    rgba(255, 255, 255, 0.022) 1px,
+    transparent 1px,
+    transparent 8px
+  );
 }
 
-@keyframes orbBreathe {
+@keyframes marbleFloat {
   0%, 100% {
-    transform: scale(1);
-    filter: brightness(1);
+    transform: translate(0px, 0px) scale(1);
   }
   50% {
-    transform: scale(1.06);
-    filter: brightness(1.16);
+    transform: translate(3px, -3px) scale(1.06);
   }
 }
 
-@keyframes ringSpin {
-  0% {
-    transform: rotate(0deg);
+@keyframes shimmerPulse {
+  0%, 100% {
+    opacity: 0.25;
   }
-  100% {
-    transform: rotate(360deg);
+  50% {
+    opacity: 0.9;
   }
 }
 
-.orb-breathe {
-  animation: orbBreathe var(--orb-pulse, 2.8s) ease-in-out infinite;
+.marble-blob {
+  animation: marbleFloat var(--orb-pulse, 3s) ease-in-out infinite;
 }
 
-.ring-spin {
-  animation: ringSpin 12s linear infinite;
-}
-
-.glass-hud {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.048) 0%, rgba(255, 255, 255, 0.018) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  backdrop-filter: blur(20px);
-  box-shadow: 0 22px 55px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-.glass-panel {
-  background: rgba(17, 18, 24, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  backdrop-filter: blur(16px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+.pixel-shimmer {
+  animation: shimmerPulse 1.1s ease-in-out infinite;
 }
 
 .feed-scroll::-webkit-scrollbar {
@@ -79,6 +69,6 @@ body {
   background: transparent;
 }
 .feed-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: #2e2e32;
   border-radius: 999px;
 }

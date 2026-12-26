@@ -229,13 +229,13 @@ export function ReportCard({
           onChange={(e) => setNickname(e.target.value)}
           placeholder="Your nickname"
           disabled={saved}
-          className="flex-1 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-[#F2542D] focus:outline-none"
+          className="flex-1 rounded-xl border border-[#2E2E32] bg-[#18181B] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-white/40 focus:outline-none"
         />
         <button
           type="button"
           onClick={handleSave}
           disabled={saving || saved}
-          className="rounded-xl bg-gradient-to-r from-[#F2542D] to-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(242,84,45,0.3)] transition hover:brightness-110 disabled:opacity-50"
+          className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#111113] transition hover:bg-zinc-200 disabled:opacity-50"
         >
           {saved ? "Saved" : saving ? "Saving..." : "Save score"}
         </button>
@@ -246,15 +246,15 @@ export function ReportCard({
         <button
           type="button"
           onClick={shareChallenge}
-          className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/10 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/20"
+          className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2E2E32] bg-[#1C1C20] py-2.5 text-xs font-semibold text-zinc-100 transition hover:border-white/30 hover:bg-[#242429]"
         >
-          {copiedShare ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
+          {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
           {copiedShare ? "Link Copied!" : "Challenge Friend"}
         </button>
         <button
           type="button"
           onClick={onPlayAgain}
-          className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2.5 text-xs font-medium text-zinc-100 transition hover:bg-white/[0.08]"
+          className="flex items-center justify-center gap-1.5 rounded-xl bg-white py-2.5 text-xs font-semibold text-[#111113] transition hover:bg-zinc-200"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Play Again
