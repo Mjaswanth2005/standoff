@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from src import actor, client, ears, play_cli, referee, voice
+from app import ui
 from src.engine import load_scenarios
 
 
@@ -189,3 +190,31 @@ def test_play_cli_mock_all_five_scenarios(monkeypatch):
         monkeypatch.setattr("builtins.input", lambda _: next(inputs))
         state = play_cli.run(scenario, mock=True)
         assert state["status"] == "deal"
+
+
+def test_ui_renderers_escape_html_and_display_mood_and_bento():
+    scenario = {
+        "title": "Auto <script>alert(1)</script>",
+        "seller_name": "auto driver",
+        "item": "ride",
+        "direction": "pay_less",
+        "opening_price": 180,
+        "limit": 120,
+        "max_turns": 8,
+    }
+    state = {"price": 150, "patience": 70, "turn": 2, "mood": "annoyed", "status": "deal"}
+    hud = ui.render_stage_hud(scenario, state)
+    assert "<script>" not in hud
+    assert "&lt;script&gt;" in hud
+    assert "₹150" in hud
+    assert "Saved ₹30" in hud
+    assert "Annoyed" in hud
+
+    bubble = ui.render_seller_bubble("driver", "<b>Hello</b>", "worried")
+    assert "<b>" not in bubble
+    assert "&lt;b&gt;Hello&lt;/b&gt;" in bubble
+
+    bento = ui.render_report_bento(scenario, state, score=68, base_score=35)
+    assert "DEAL SEALED" in bento
+    assert "68" in bento
+    assert "₹120" in bento
