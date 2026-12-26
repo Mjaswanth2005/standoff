@@ -4,9 +4,9 @@ TURN LOOP: player speaks -> Saaras transcribes -> Sarvam Prism classifies the mo
 
 GOLDEN RULE: only src/engine.py (plain Python) changes a price or ends a game. No model output can set a price. The seller's secret limit never goes into any model prompt.
 
-STACK: Python 3.10+, official `sarvamai` SDK (latest), Streamlit, PyYAML, python-dotenv, pytest. Plain YAML and CSV files, no database server.
+STACK: Python 3.10+, official `sarvamai` SDK (latest), FastAPI, Uvicorn, Next.js (React/TypeScript/Tailwind), PyYAML, python-dotenv, pytest. Plain YAML and CSV files, no database server.
 
-FILES: src/{client,engine,voice,ears,referee,actor,play_cli}.py, app/play.py, tools/{audition,summary}.py, scenarios/*.yaml, tests/, data/
+FILES: src/{client,engine,voice,ears,referee,actor,play_cli}.py, api/server.py, web/, tools/{audition,summary}.py, scenarios/*.yaml, tests/, data/
 
 API FACTS
 - Auth: SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"])

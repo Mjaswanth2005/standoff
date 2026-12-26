@@ -1,5 +1,7 @@
 sarvamai
-streamlit
+fastapi
+uvicorn
+python-multipart
 pyyaml
 python-dotenv
 pytest

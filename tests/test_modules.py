@@ -7,8 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from fastapi.testclient import TestClient
+
+from api.server import app
 from src import actor, client, ears, play_cli, referee, voice
-from app import ui
 from src.engine import load_scenarios
 
 
@@ -192,29 +194,31 @@ def test_play_cli_mock_all_five_scenarios(monkeypatch):
         assert state["status"] == "deal"
 
 
-def test_ui_renderers_escape_html_and_display_mood_and_bento():
-    scenario = {
-        "title": "Auto <script>alert(1)</script>",
-        "seller_name": "auto driver",
-        "item": "ride",
-        "direction": "pay_less",
-        "opening_price": 180,
-        "limit": 120,
-        "max_turns": 8,
-    }
-    state = {"price": 150, "patience": 70, "turn": 2, "mood": "annoyed", "status": "deal"}
-    hud = ui.render_stage_hud(scenario, state)
-    assert "<script>" not in hud
-    assert "&lt;script&gt;" in hud
-    assert "₹150" in hud
-    assert "Saved ₹30" in hud
-    assert "Annoyed" in hud
+def test_api_mock_game_protects_secret_limit_until_end(tmp_path, monkeypatch):
+    from api import server
 
-    bubble = ui.render_seller_bubble("driver", "<b>Hello</b>", "worried")
-    assert "<b>" not in bubble
-    assert "&lt;b&gt;Hello&lt;/b&gt;" in bubble
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    monkeypatch.setattr(server, "SCORES", tmp_path / "scores.csv")
+    monkeypatch.setattr(server, "FEEDBACK", tmp_path / "feedback.csv")
 
-    bento = ui.render_report_bento(scenario, state, score=68, base_score=35)
-    assert "DEAL SEALED" in bento
-    assert "68" in bento
-    assert "₹120" in bento
+    api_client = TestClient(app)
+    scen_res = api_client.get("/api/scenarios")
+    assert scen_res.status_code == 200
+    scenarios = scen_res.json()
+    assert len(scenarios) == 5
+    assert all("limit" not in s for s in scenarios)
+
+    start_res = api_client.post("/api/game/start", json={"scenario_id": "auto_fare", "mock": True})
+    assert start_res.status_code == 200
+    started = start_res.json()
+    assert "limit" not in started["scenario"]
+    session_id = started["session_id"]
+
+    turn1 = api_client.post(f"/api/game/{session_id}/turn", json={"player_text": "competitor", "mock": True}).json()
+    assert turn1["state"]["price"] == 160
+    assert turn1["report_card"] is None
+
+    turn2 = api_client.post(f"/api/game/{session_id}/turn", json={"player_text": "accept", "mock": True}).json()
+    assert turn2["state"]["status"] == "deal"
+    assert turn2["report_card"]["limit"] == 120
+    assert turn2["report_card"]["final_price"] == 160
