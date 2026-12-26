@@ -9,3 +9,4 @@ step: 500
 max_turns: 8
 opening_line: "Rent ₹15,000 per month."
 speaker: aparna_hi_customer
+seller_gender: female

@@ -43,6 +43,9 @@ def configure_key() -> None:
         )
         if "DOWNLOAD_PASSWORD" in st.secrets:
             os.environ["DOWNLOAD_PASSWORD"] = str(st.secrets["DOWNLOAD_PASSWORD"])
+        for var in ("BULBUL_PRO_MODEL", "BULBUL_PRO_SPEAKER"):
+            if var in st.secrets:
+                os.environ[var] = str(st.secrets[var])
     except Exception:
         pass
 
@@ -277,7 +280,9 @@ if state["status"] == "playing":
                     move["politeness"] = result["politeness"]
 
                 next_state = apply_move(scenario, state, move)
-                line = write_line(scenario, next_state, mock=mock)
+                line = write_line(
+                    scenario, next_state, mock=mock, player_said=player_text, move=move
+                )
                 audio_path = _safe_speak(line, next_state["mood"], scenario["speaker"], mock)
                 st.session_state.opening = line
                 st.session_state.history.append({"move": move, "state": dict(next_state), "audio": audio_path})

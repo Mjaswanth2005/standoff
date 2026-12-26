@@ -27,10 +27,50 @@ def test_parse_local_move():
 
 
 def test_write_line_mock_devanagari_and_direction():
-    pay_line = actor.write_line({"direction": "pay_less", "item": "scooter"}, {"price": 2000, "mood": "stubborn"}, mock=True)
-    earn_line = actor.write_line({"direction": "earn_more", "item": "salary"}, {"price": 28000, "mood": "stubborn"}, mock=True)
+    pay_line = actor.write_line({"direction": "pay_less", "item": "scooter", "speaker": "shubh_hi_customer"}, {"price": 2000, "mood": "stubborn"}, mock=True)
+    female_line = actor.write_line({"direction": "pay_less", "item": "jacket", "speaker": "aparna_hi_customer"}, {"price": 2000, "mood": "stubborn"}, mock=True)
+    earn_line = actor.write_line({"direction": "earn_more", "item": "salary", "speaker": "aparna_hi_customer"}, {"price": 28000, "mood": "stubborn"}, mock=True)
     assert "2000" in pay_line and "ले सकता" in pay_line
+    assert "2000" in female_line and "ले सकती" in female_line
     assert "28000" in earn_line and "दे सकते" in earn_line
+
+
+def test_write_line_passes_player_said_and_gender_without_limit(monkeypatch):
+    captured = {}
+
+    class FakeResp:
+        def __init__(self, text):
+            self.choices = [SimpleNamespace(message=SimpleNamespace(content=text))]
+
+    def fake_chat(**kw):
+        captured["messages"] = kw["messages"]
+        return FakeResp("ये jacket ₹2,000 की है।")
+
+    monkeypatch.setattr(actor, "ensure_credit_limit", lambda *a, **kw: None)
+    monkeypatch.setattr(actor, "log_cost", lambda *a, **kw: None)
+    monkeypatch.setattr(actor, "get_client", lambda: SimpleNamespace(chat=SimpleNamespace(completions_v2=fake_chat)))
+
+    scenario = {
+        "direction": "pay_less",
+        "item": "winter jacket",
+        "seller_name": "market seller",
+        "speaker": "aparna_hi_customer",
+        "limit": 1500,
+    }
+    line = actor.write_line(
+        scenario,
+        {"price": 2000, "mood": "stubborn"},
+        mock=False,
+        player_said="the zip looks weak",
+        move={"reason": "defect", "offer": 1600},
+    )
+    assert line == "ये jacket ₹2,000 की है।"
+    sys_msg = captured["messages"][0]["content"]
+    usr_msg = captured["messages"][1]["content"]
+    assert "female" in sys_msg.lower()
+    assert "the zip looks weak" in usr_msg
+    assert "reason=defect" in usr_msg
+    assert "1500" not in sys_msg and "1500" not in usr_msg
 
 
 def test_write_line_comma_price_and_empty_number_fallback(monkeypatch):

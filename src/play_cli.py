@@ -45,13 +45,13 @@ def run(scenario: dict, mock: bool = False) -> dict:
             politeness_values.append(classified["politeness"])
         state = apply_move(scenario, state, move)
         history.append({"move": move, "state": dict(state)})
-        if state["status"] != "playing":
-            break
-        line = write_line(scenario, state, mock=mock)
+        line = write_line(scenario, state, mock=mock, player_said=raw, move=move)
         print(f"{scenario['seller_name'].title()}: {line}")
         opening = line
         if not mock:
             speak(line, state["mood"], scenario["speaker"])
+        if state["status"] != "playing":
+            break
 
     base_score = money_score(scenario, state)
     avg_politeness = sum(politeness_values) / len(politeness_values) if politeness_values else 3.0

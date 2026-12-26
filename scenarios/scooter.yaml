@@ -9,3 +9,4 @@ step: 100
 max_turns: 8
 opening_line: "Full service और brake pads का ₹2,400 लगेगा।"
 speaker: shubh_hi_customer
+seller_gender: male

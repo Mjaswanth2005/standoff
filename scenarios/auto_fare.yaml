@@ -9,3 +9,4 @@ step: 10
 max_turns: 8
 opening_line: "Station के लिए ₹180 लगेगा।"
 speaker: shubh_hi_customer
+seller_gender: male

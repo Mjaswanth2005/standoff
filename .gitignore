@@ -1,4 +1,5 @@
 .env
+Standoff build guide.md
 __pycache__/
 .pytest_cache/
 .cache/

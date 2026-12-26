@@ -1,16 +1,51 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 
 from src.client import CreditLimitError, ensure_credit_limit, estimate_credits, get_client, log_cost, retry_api
 
 
-def _fallback_line(scenario: dict, price: int) -> str:
+FEMALE_SPEAKERS = {
+    "aarti", "aditi", "amelia", "anagha", "anushka", "aparna", "arya", "barsha",
+    "bindu", "chaitra", "chandrika", "chhavi", "hamsa", "harika", "ipsita",
+    "ishita", "jyotirmayee", "kangkana", "kavitha", "kavya", "lavanya", "manisha",
+    "meenakshi", "mouchumi", "mounika", "mrunal", "neha", "niharika", "nila",
+    "nimisha", "nupur", "payal", "pooja", "priya", "rashmita", "ritu", "roopa",
+    "rupali", "sahana", "sanchita", "sarika", "shabana", "shalini", "shilpa",
+    "shreya", "shruti", "simran", "snigdha", "sophia", "soumya", "spoorthi",
+    "sravani", "subhashree", "suchitra", "suhani", "suman", "tanya", "thenmozhi",
+    "vandana", "vidya", "zarina",
+}
+
+
+def _seller_gender(scenario: dict) -> str:
+    speaker = os.getenv("BULBUL_PRO_SPEAKER") or scenario.get("speaker", "")
+    prefix = speaker.split("_")[0].lower()
+    if prefix in FEMALE_SPEAKERS:
+        return "female"
+    if scenario.get("seller_gender") in ("female", "male"):
+        return scenario["seller_gender"]
+    return "male"
+
+
+def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str:
+    gender = _seller_gender(scenario)
+    status = (state or {}).get("status", "playing")
     if scenario.get("direction") == "earn_more":
+        if status == "deal":
+            return f"बहुत बढ़िया, {price} rupees पर deal पक्की।"
+        if status == "no_deal":
+            return f"माफ़ कीजिये, {price} rupees से आगे नहीं बढ़ सकते।"
         return f"हम {price} rupees दे सकते हैं।"
-    return f"मैं {price} rupees ले सकता हूँ।"
+    verb = "सकती हूँ" if gender == "female" else "सकता हूँ"
+    if status == "deal":
+        return f"ठीक है, {price} rupees में deal पक्की।"
+    if status == "no_deal":
+        return f"माफ़ कीजिये, {price} rupees से कम नहीं हो पाएगा।"
+    return f"मैं {price} rupees ले {verb}।"
 
 
 def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | None:
@@ -106,10 +141,45 @@ def _chat_offer(text: str) -> int | None:
         return None
 
 
-def write_line(scenario: dict, state: dict, mock: bool = False) -> str:
+def write_line(
+    scenario: dict,
+    state: dict,
+    mock: bool = False,
+    player_said: str = "",
+    move: dict | None = None,
+) -> str:
     price = int(state["price"])
     if mock:
-        return _fallback_line(scenario, price)
+        return _fallback_line(scenario, price, state)
+
+    gender = _seller_gender(scenario)
+    gender_rule = (
+        "Speak as a female speaker using feminine Hindi verb forms (e.g. 'सकती हूँ', 'करूँगी')."
+        if gender == "female"
+        else "Speak as a male speaker using masculine Hindi verb forms (e.g. 'सकता हूँ', 'करूँगा')."
+    )
+    status = state.get("status", "playing")
+    status_rule = (
+        "Confirm the deal warmly at the exact final price."
+        if status == "deal"
+        else "Politely end the negotiation without a deal while stating your final price."
+        if status == "no_deal"
+        else "Answer what the player just said (their reason, offer, or walk-away) directly."
+    )
+    tactic_parts = []
+    if move:
+        if move.get("rude"):
+            tactic_parts.append("rude")
+        if move.get("accept"):
+            tactic_parts.append("accept")
+        if move.get("walk_away"):
+            tactic_parts.append("walk_away")
+        if move.get("reason"):
+            tactic_parts.append(f"reason={move['reason']}")
+        if move.get("offer") is not None:
+            tactic_parts.append(f"offer={move['offer']}")
+    tactic_summary = ", ".join(tactic_parts) if tactic_parts else "counter"
+    heard = player_said.strip()[:300] or "(no player text)"
 
     credits = estimate_credits(llm_calls=1)
     ensure_credit_limit(credits)
@@ -122,18 +192,23 @@ def write_line(scenario: dict, state: dict, mock: bool = False) -> str:
                 "role": "system",
                 "content": (
                     f"You are the {scenario.get('seller_name', 'seller')} in a bargaining game "
-                    f"({scenario.get('direction', 'pay_less')}). State the exact price {price} in digits "
-                    "in one or two short sentences. Write Hindi words in Devanagari and English words in English. "
+                    f"({scenario.get('direction', 'pay_less')}). {gender_rule} {status_rule} "
+                    f"State the exact price {price} in digits in one or two short sentences. "
+                    "Write Hindi words in Devanagari and English words in English. "
                     "Do not mention any secret limit or any other number."
                 ),
             },
             {
                 "role": "user",
-                "content": f"Item: {scenario['item']}. Mood: {state['mood']}. Price set by the Python engine: {price}.",
+                "content": (
+                    f"Item: {scenario['item']}. Mood: {state['mood']}. Status: {status}. "
+                    f"Player said: \"{heard}\". Detected move: {tactic_summary}. "
+                    f"Price set by the Python engine: {price}."
+                ),
             },
         ],
         temperature=0.7,
-        max_tokens=80,
+        max_tokens=90,
     )
     log_cost({
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -143,5 +218,5 @@ def write_line(scenario: dict, state: dict, mock: bool = False) -> str:
     line = response.choices[0].message.content.strip()
     numbers = re.findall(r"\d+", line.replace(",", ""))
     if not numbers or any(int(number) != price for number in numbers):
-        return _fallback_line(scenario, price)
+        return _fallback_line(scenario, price, state)
     return line
