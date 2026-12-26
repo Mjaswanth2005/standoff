@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import base64
 import csv
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -17,7 +20,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from src.actor import extract_offer, parse_local_move, write_line
-from src.client import CreditLimitError
+from src.client import CACHE_DIR, CreditLimitError, DATA_DIR
 from src.ears import transcribe
 from src.engine import apply_move, apply_politely, create_state, load_scenarios, money_score
 from src.referee import classify_move
@@ -25,7 +28,6 @@ from src.voice import speak
 
 load_dotenv()
 
-DATA_DIR = Path("data")
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SCORES = DATA_DIR / "scores.csv"
 FEEDBACK = DATA_DIR / "feedback.csv"
@@ -35,6 +37,56 @@ _DAILY_LOCK = threading.Lock()
 _SESSIONS_LOCK = threading.Lock()
 _CSV_LOCK = threading.Lock()
 _SESSIONS: dict[str, dict] = {}
+
+
+def _session_secret() -> bytes:
+    secret = os.getenv("SESSION_SECRET") or os.getenv("SARVAM_API_KEY") or "standoff-dev-secret"
+    return secret.encode("utf-8")
+
+
+def _sign_session(session: dict) -> str:
+    compact = {
+        "scenario_id": session["scenario_id"],
+        "state": session["state"],
+        "opening": session["opening"],
+        "game_counted": session["game_counted"],
+        "score_saved": session["score_saved"],
+        "report_card": session.get("report_card"),
+        "history": [
+            {k: v for k, v in item.items() if k != "audio_url"}
+            for item in session.get("history", [])
+        ],
+    }
+    raw = json.dumps(compact, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii")
+    sig = hmac.new(_session_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_session(token: str | None) -> dict | None:
+    if not token or "." not in token:
+        return None
+    b64, sig = token.rsplit(".", 1)
+    expected = hmac.new(_session_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        return json.loads(base64.urlsafe_b64decode(b64.encode("ascii")).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _get_session(session_id: str, session_token: str | None) -> dict | None:
+    with _SESSIONS_LOCK:
+        session = _SESSIONS.get(session_id)
+        if session is not None:
+            return session
+    recovered = _verify_session(session_token)
+    if recovered is not None:
+        with _SESSIONS_LOCK:
+            _SESSIONS[session_id] = recovered
+        return recovered
+    return None
 
 app = FastAPI(title="Standoff API")
 app.add_middleware(
@@ -53,6 +105,7 @@ class StartRequest(BaseModel):
 class TurnRequest(BaseModel):
     player_text: str
     mock: bool = False
+    session_token: str | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -64,6 +117,7 @@ class FeedbackRequest(BaseModel):
 class ScoreRequest(BaseModel):
     session_id: str
     nickname: str = ""
+    session_token: str | None = None
 
 
 def _public_scenario(scenario: dict) -> dict:
@@ -123,6 +177,9 @@ def _safe_speak(text: str, mood: str, speaker: str, mock: bool) -> tuple[str | N
         return None, None
     try:
         path = speak(text, mood, speaker)
+        if os.getenv("VERCEL"):
+            encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+            return f"data:audio/mpeg;base64,{encoded}", None
         return f"/api/audio/{path.stem}", None
     except Exception as exc:
         return None, str(exc)
@@ -192,19 +249,21 @@ def start_game(req: StartRequest) -> dict:
     audio_url, audio_warning = _safe_speak(opening_line, "friendly", scenario["speaker"], req.mock)
 
     session_id = uuid.uuid4().hex
+    session_data = {
+        "scenario_id": req.scenario_id,
+        "state": state,
+        "history": [],
+        "opening": opening_line,
+        "game_counted": False,
+        "score_saved": False,
+        "report_card": None,
+    }
     with _SESSIONS_LOCK:
-        _SESSIONS[session_id] = {
-            "scenario_id": req.scenario_id,
-            "state": state,
-            "history": [],
-            "opening": opening_line,
-            "game_counted": False,
-            "score_saved": False,
-            "report_card": None,
-        }
+        _SESSIONS[session_id] = session_data
 
     return {
         "session_id": session_id,
+        "session_token": _sign_session(session_data),
         "scenario": _public_scenario(scenario),
         "state": state,
         "seller_line": opening_line,
@@ -219,10 +278,10 @@ async def transcribe_audio(
     session_id: str,
     file: UploadFile = File(...),
     mock: bool = Form(False),
+    session_token: str | None = Form(None),
 ) -> dict:
-    with _SESSIONS_LOCK:
-        if session_id not in _SESSIONS:
-            raise HTTPException(status_code=404, detail="Game session not found")
+    if _get_session(session_id, session_token) is None:
+        raise HTTPException(status_code=404, detail="Game session not found")
 
     if mock:
         return {"transcript": "one thousand nine hundred rupees"}
@@ -247,10 +306,11 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
     if not player_text:
         raise HTTPException(status_code=400, detail="Player message cannot be empty")
 
+    session = _get_session(session_id, req.session_token)
+    if not session:
+        raise HTTPException(status_code=404, detail="Game session not found")
+
     with _SESSIONS_LOCK:
-        session = _SESSIONS.get(session_id)
-        if not session:
-            raise HTTPException(status_code=404, detail="Game session not found")
         scenario = load_scenarios()[session["scenario_id"]]
         state = dict(session["state"])
         opening = session["opening"]
@@ -313,9 +373,11 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             if next_state["status"] != "playing":
                 report_card = _build_report(scenario, next_state, history_copy)
                 session["report_card"] = report_card
+            next_token = _sign_session(session)
 
         return {
             "uncertain": False,
+            "session_token": next_token,
             "state": next_state,
             "seller_line": line,
             "audio_url": audio_url,
@@ -334,7 +396,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
 def get_audio(digest: str):
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise HTTPException(status_code=400, detail="Invalid audio id")
-    path = Path(".cache") / f"{digest}.mp3"
+    path = CACHE_DIR / f"{digest}.mp3"
     if not path.exists():
         raise HTTPException(status_code=404, detail="Audio not found")
     return FileResponse(path, media_type="audio/mpeg")
@@ -358,10 +420,10 @@ def save_feedback(req: FeedbackRequest) -> dict:
 
 @app.post("/api/score")
 def save_score(req: ScoreRequest) -> dict:
+    session = _get_session(req.session_id, req.session_token)
+    if not session:
+        raise HTTPException(status_code=404, detail="Game session not found")
     with _SESSIONS_LOCK:
-        session = _SESSIONS.get(req.session_id)
-        if not session:
-            raise HTTPException(status_code=404, detail="Game session not found")
         if session["score_saved"]:
             raise HTTPException(status_code=409, detail="Score already saved for this game")
         if not session.get("report_card"):

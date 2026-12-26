@@ -222,3 +222,24 @@ def test_api_mock_game_protects_secret_limit_until_end(tmp_path, monkeypatch):
     assert turn2["state"]["status"] == "deal"
     assert turn2["report_card"]["limit"] == 120
     assert turn2["report_card"]["final_price"] == 160
+
+
+def test_api_stateless_session_token_recovers_after_memory_clear(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    api_client = TestClient(app)
+
+    start = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    token = start["session_token"]
+    session_id = start["session_id"]
+
+    # Simulate another serverless instance with empty _SESSIONS
+    server._SESSIONS.clear()
+
+    turn1 = api_client.post(
+        f"/api/game/{session_id}/turn",
+        json={"player_text": "competitor", "mock": True, "session_token": token},
+    )
+    assert turn1.status_code == 200
+    assert turn1.json()["state"]["price"] == 2200

@@ -7,14 +7,18 @@ from typing import Mapping
 import yaml
 
 
+_DEFAULT_SCENARIOS_DIR = Path(__file__).resolve().parents[1] / "scenarios"
+
+
 def load_scenario(path: str | Path) -> dict:
     with open(path, "r", encoding="utf-8") as handle:
         return yaml.safe_load(handle)
 
 
-def load_scenarios(folder: str | Path = "scenarios") -> dict[str, dict]:
+def load_scenarios(folder: str | Path | None = None) -> dict[str, dict]:
+    target = Path(folder) if folder is not None else _DEFAULT_SCENARIOS_DIR
     result = {}
-    for path in Path(folder).glob("*.yaml"):
+    for path in target.glob("*.yaml"):
         if path.name == "moods.yaml":
             continue
         scenario = load_scenario(path)

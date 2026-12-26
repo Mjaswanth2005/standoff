@@ -11,9 +11,12 @@ import yaml
 from src.client import ensure_credit_limit, estimate_credits, get_client, log_cost, retry_api, speech_cache_path
 
 
+_MOODS_PATH = Path(__file__).resolve().parents[1] / "scenarios" / "moods.yaml"
+
+
 @lru_cache(maxsize=1)
 def moods() -> dict:
-    with open("scenarios/moods.yaml", "r", encoding="utf-8") as handle:
+    with open(_MOODS_PATH, "r", encoding="utf-8") as handle:
         return yaml.safe_load(handle)
 
 

@@ -25,6 +25,7 @@ export default function HomePage() {
   const [downloadEnabled, setDownloadEnabled] = useState<boolean>(false);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [activeScenario, setActiveScenario] = useState<Scenario | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [sellerLine, setSellerLine] = useState<string>("");
@@ -69,6 +70,7 @@ export default function HomePage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Could not start game");
       setSessionId(data.session_id);
+      setSessionToken(data.session_token || null);
       setActiveScenario(data.scenario);
       setGameState(data.state);
       setSellerLine(data.seller_line);
@@ -138,6 +140,7 @@ export default function HomePage() {
         const form = new FormData();
         form.append("file", wavBlob, "reply.wav");
         form.append("mock", String(mock));
+        if (sessionToken) form.append("session_token", sessionToken);
         const res = await fetch(`/api/game/${sessionId}/transcribe`, {
           method: "POST",
           body: form,
@@ -177,7 +180,7 @@ export default function HomePage() {
       const res = await fetch(`/api/game/${sessionId}/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ player_text: text, mock }),
+        body: JSON.stringify({ player_text: text, mock, session_token: sessionToken }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Turn failed");
@@ -185,6 +188,7 @@ export default function HomePage() {
         setUncertainMsg(data.message || "Please repeat: that was not clear.");
         return;
       }
+      if (data.session_token) setSessionToken(data.session_token);
       setGameState(data.state);
       setSellerLine(data.seller_line);
       setAudioUrl(data.audio_url);
@@ -219,7 +223,7 @@ export default function HomePage() {
     const res = await fetch("/api/score", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, nickname }),
+      body: JSON.stringify({ session_id: sessionId, nickname, session_token: sessionToken }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Could not save score");

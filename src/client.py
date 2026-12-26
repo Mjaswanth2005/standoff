@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 _COST_LOCK = threading.Lock()
+DATA_DIR = Path("/tmp/standoff_data") if os.getenv("VERCEL") else Path("data")
+CACHE_DIR = Path("/tmp/standoff_cache") if os.getenv("VERCEL") else Path(".cache")
 
 
 class CreditLimitError(RuntimeError):
@@ -54,8 +56,8 @@ def estimate_credits(text: str | None = None, audio_seconds: float = 0, llm_call
     return llm_calls * 0.01
 
 
-def log_cost(entry: dict, csv_path: str | Path = "data/cost.csv") -> None:
-    path = Path(csv_path)
+def log_cost(entry: dict, csv_path: str | Path | None = None) -> None:
+    path = Path(csv_path) if csv_path is not None else DATA_DIR / "cost.csv"
     with _COST_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         exists = path.exists()
@@ -66,8 +68,8 @@ def log_cost(entry: dict, csv_path: str | Path = "data/cost.csv") -> None:
             writer.writerow(entry)
 
 
-def credit_total(csv_path: str | Path = "data/cost.csv") -> float:
-    path = Path(csv_path)
+def credit_total(csv_path: str | Path | None = None) -> float:
+    path = Path(csv_path) if csv_path is not None else DATA_DIR / "cost.csv"
     with _COST_LOCK:
         if not path.exists():
             return 0.0
@@ -85,6 +87,6 @@ def speech_cache_path(text: str, mood: str, speaker: str, model: str, pace: floa
                       pitch: float, temperature: float) -> Path:
     payload = "|".join(map(str, (text, mood, speaker, model, pace, pitch, temperature)))
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    path = Path(".cache") / f"{digest}.mp3"
+    path = CACHE_DIR / f"{digest}.mp3"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
