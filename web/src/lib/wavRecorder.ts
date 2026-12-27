@@ -1,6 +1,7 @@
 export interface ActiveRecorder {
   stop: () => Promise<Blob>;
   getLevel: () => number;
+  getSpectrum?: (bars?: number) => number[];
 }
 
 function encodeWav(samples: Float32Array, sampleRate: number): Blob {
@@ -54,6 +55,7 @@ export async function startWavRecorder(): Promise<ActiveRecorder> {
   const chunks: Float32Array[] = [];
   let level = 0;
   const freqData = new Uint8Array(analyser.frequencyBinCount);
+  const liveFreq = new Uint8Array(analyser.frequencyBinCount);
 
   processor.onaudioprocess = (event) => {
     const input = event.inputBuffer.getChannelData(0);
@@ -69,7 +71,26 @@ export async function startWavRecorder(): Promise<ActiveRecorder> {
   processor.connect(ctx.destination);
 
   return {
-    getLevel: () => level,
+    getLevel: () => {
+      analyser.getByteFrequencyData(liveFreq);
+      let sum = 0;
+      for (let i = 0; i < liveFreq.length; i++) sum += liveFreq[i];
+      return Math.min(1, Math.max(level, sum / (liveFreq.length * 80)));
+    },
+    getSpectrum: (bars = 24) => {
+      analyser.getByteFrequencyData(liveFreq);
+      const binSpan = Math.max(1, Math.floor((liveFreq.length * 0.65) / bars));
+      const out: number[] = [];
+      for (let b = 0; b < bars; b++) {
+        let total = 0;
+        const start = b * binSpan;
+        for (let j = 0; j < binSpan; j++) {
+          total += liveFreq[start + j] || 0;
+        }
+        out.push(Math.min(1, total / (binSpan * 150)));
+      }
+      return out;
+    },
     stop: async () => {
       processor.disconnect();
       analyser.disconnect();

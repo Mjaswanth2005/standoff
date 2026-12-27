@@ -31,6 +31,7 @@ import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
 import { NegotiationFeed } from "@/components/NegotiationFeed";
 import { ReportCard } from "@/components/ReportCard";
 import { ScenarioSidebar } from "@/components/ScenarioSidebar";
+import { VoiceWaveform } from "@/components/VoiceWaveform";
 import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
 import type {
   CustomScenarioConfig,
@@ -1134,26 +1135,18 @@ export default function HomePage() {
                     </button>
 
                     {recording ? (
-                      <div className="flex flex-1 items-center gap-2.5 px-1">
-                        <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
-                        <div className="flex flex-1 items-center gap-1.5">
-                          {Array.from({ length: 20 }).map((_, i) => {
-                            const activeDot = micLevel * 20 > i * 0.6;
-                            return (
-                              <span
-                                key={i}
-                                className="h-2 w-2 flex-1 rounded-full transition-all duration-75"
-                                style={{
-                                  backgroundColor: activeDot ? "#E8FF47" : "#272A33",
-                                  transform: activeDot
-                                    ? `scaleY(${1 + Math.min(2.2, micLevel * 2.4)})`
-                                    : "scaleY(1)",
-                                }}
-                              />
-                            );
-                          })}
+                      <div className="flex flex-1 items-center gap-3 px-1">
+                        <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-[#D4D6DC]">
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                          Listening
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <VoiceWaveform
+                            level={micLevel}
+                            getSpectrum={recorderRef.current?.getSpectrum}
+                          />
                         </div>
-                        <span className="font-mono-num shrink-0 text-xs text-red-300">
+                        <span className="font-mono-num shrink-0 text-xs text-[#9BA0AA]">
                           00:{String(recordSeconds).padStart(2, "0")} / 00:30
                         </span>
                       </div>
