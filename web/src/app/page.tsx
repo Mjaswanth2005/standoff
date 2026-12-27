@@ -881,7 +881,7 @@ export default function HomePage() {
                         setTargetPrice(parsed > 0 ? parsed : null);
                       }}
                       placeholder="Target ₹ (optional)"
-                      className="font-mono-num w-full bg-transparent text-xs text-[#F5F5F2] placeholder:text-[#6D727D] focus:outline-none"
+                      className="font-mono-num w-full bg-transparent text-xs text-[#F5F5F2] placeholder:text-[#6D727D] outline-none focus:outline-none focus-visible:outline-none"
                     />
                     <button
                       type="submit"
@@ -1113,7 +1113,7 @@ export default function HomePage() {
                       e.preventDefault();
                       submitTurn();
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-2xl border border-[#272A33] bg-[#12141A] p-2"
+                    className="flex w-full items-center gap-2.5 rounded-2xl border border-[#272A33] bg-[#12141A] p-2 transition focus-within:border-[#3A3F4C]"
                   >
                     <button
                       type="button"
@@ -1168,7 +1168,7 @@ export default function HomePage() {
                         }}
                         disabled={busy}
                         placeholder="Speak or type counter-offer..."
-                        className="flex-1 bg-transparent px-1 text-sm text-[#F5F5F2] placeholder:text-[#6D727D] focus:outline-none"
+                        className="flex-1 bg-transparent px-1 text-sm text-[#F5F5F2] placeholder:text-[#6D727D] outline-none focus:outline-none focus-visible:outline-none"
                       />
                     )}
 
