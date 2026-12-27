@@ -50,7 +50,7 @@ export function AudioPlayer({
   };
 
   return (
-    <div className="mt-3 flex items-center gap-3 rounded-xl border border-white/10 bg-black/40 px-3 py-2">
+    <div className="mt-4 flex items-center gap-3 rounded-xl border border-[#1C1E24] bg-[#090A0D]/80 px-3 py-2">
       <audio
         ref={audioRef}
         src={src}
@@ -65,27 +65,30 @@ export function AudioPlayer({
         type="button"
         onClick={toggle}
         aria-label={playing ? "Pause seller voice" : "Play seller voice"}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-black transition hover:scale-105"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#090A0D] transition hover:brightness-95"
         style={{ backgroundColor: accent }}
       >
-        {playing ? <Pause className="h-3.5 w-3.5 fill-current" /> : <Play className="h-3.5 w-3.5 fill-current pl-0.5" />}
+        {playing ? (
+          <Pause className="h-3.5 w-3.5 fill-current" />
+        ) : (
+          <Play className="h-3.5 w-3.5 fill-current pl-0.5" />
+        )}
       </button>
       <div className="flex flex-1 items-center gap-1 overflow-hidden">
-        {Array.from({ length: 18 }).map((_, idx) => (
+        {Array.from({ length: 24 }).map((_, idx) => (
           <span
             key={idx}
-            className="w-1 flex-1 rounded-full transition-all duration-200"
+            className="w-1 flex-1 rounded-full transition-all duration-150"
             style={{
-              height: playing ? `${8 + ((idx * 7) % 14)}px` : "6px",
-              backgroundColor: playing ? accent : "rgba(255,255,255,0.22)",
-              opacity: playing ? 0.9 : 0.6,
+              height: playing ? `${6 + ((idx * 7) % 14)}px` : "4px",
+              backgroundColor: playing ? accent : "#272A33",
             }}
           />
         ))}
       </div>
-      <span className="font-mono-num flex items-center gap-1 text-[11px] uppercase tracking-wider text-zinc-400">
+      <span className="font-mono-num flex items-center gap-1.5 text-xs text-[#9BA0AA]">
         <Volume2 className="h-3.5 w-3.5" />
-        {playing ? "Speaking" : blocked ? "Tap play" : "Ready"}
+        {playing ? "Speaking" : blocked ? "Play audio" : "Ready"}
       </span>
     </div>
   );

@@ -105,7 +105,7 @@ def create_custom_scenario(config: Mapping) -> dict:
             else f"{item} का ₹{opening:,} लगेगा।"
         )
     else:
-        opening_line = f"{item} — ₹{opening:,}."
+        opening_line = f"{item}: ₹{opening:,}."
 
     return {
         "id": str(config.get("id") or "custom"),

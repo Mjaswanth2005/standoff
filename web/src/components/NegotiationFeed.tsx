@@ -1,6 +1,5 @@
 "use client";
 
-import { Activity, MessageSquare, Sparkles } from "lucide-react";
 import type { Scenario, TurnEntry } from "@/lib/types";
 import { MOOD_THEME } from "./MoodOrb";
 
@@ -32,7 +31,7 @@ export function NegotiationFeed({
   const span = Math.max(1, maxP - minP);
 
   const width = 320;
-  const height = 76;
+  const height = 74;
   const toY = (p: number) => height - 12 - ((p - minP) / span) * (height - 24);
   const points = prices
     .map((p, idx) => {
@@ -42,36 +41,46 @@ export function NegotiationFeed({
     .join(" ");
 
   return (
-    <aside className="flex h-full flex-col">
-      {/* 01 Trajectory */}
-      <div className="border-b border-[#222226] p-4">
+    <aside className="flex h-full flex-col bg-[#0D0E12]">
+      {/* Price Trajectory */}
+      <div className="border-b border-[#1C1E24] p-4">
         <div className="flex items-center justify-between">
-          <span className="font-mono-num flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
-            <Activity className="h-3.5 w-3.5 text-zinc-300" />
-            01 · Trajectory
-          </span>
-          <span className="font-mono-num text-xs text-zinc-200">
-            ₹{scenario.opening_price.toLocaleString("en-IN")} → ₹{currentPrice.toLocaleString("en-IN")}
+          <h2 className="text-xs font-semibold text-[#F5F5F2]">Price path</h2>
+          <span className="font-mono-num text-xs text-[#D4D6DC]">
+            ₹{scenario.opening_price.toLocaleString("en-IN")} to ₹{currentPrice.toLocaleString("en-IN")}
           </span>
         </div>
 
-        <div className="mt-3 rounded-xl border border-[#222226] bg-[#18181B] p-3">
-          <svg viewBox={`0 0 ${width} ${height}`} className="h-[76px] w-full overflow-visible">
+        <div className="mt-3 pt-1">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-[74px] w-full overflow-visible"
+            role="img"
+            aria-label="Negotiation price path chart"
+          >
+            <line
+              x1="0"
+              y1={height - 12}
+              x2={width}
+              y2={height - 12}
+              stroke="#1C1E24"
+              strokeWidth="1"
+            />
             {targetPrice && (
               <line
-                x1="6"
+                x1="4"
                 y1={toY(targetPrice)}
-                x2={width - 6}
+                x2={width - 4}
                 y2={toY(targetPrice)}
-                stroke="rgba(251, 191, 36, 0.45)"
+                stroke="rgba(232, 255, 71, 0.45)"
                 strokeDasharray="4 4"
                 strokeWidth="1.2"
               />
             )}
             <polyline
               fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="2.2"
+              stroke="#F5F5F2"
+              strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
               points={points}
@@ -79,13 +88,14 @@ export function NegotiationFeed({
             {prices.map((p, idx) => {
               const x = prices.length === 1 ? width / 2 : (idx / (prices.length - 1)) * (width - 20) + 10;
               const y = toY(p);
+              const isLast = idx === prices.length - 1;
               return (
                 <circle
                   key={idx}
                   cx={x}
                   cy={y}
-                  r={idx === prices.length - 1 ? 4.2 : 2.8}
-                  fill={idx === prices.length - 1 ? "#10B981" : "#FFFFFF"}
+                  r={isLast ? 4 : 2.5}
+                  fill={isLast ? "#E8FF47" : "#9BA0AA"}
                 />
               );
             })}
@@ -93,14 +103,11 @@ export function NegotiationFeed({
         </div>
       </div>
 
-      {/* 02 Leverage Reasons */}
-      <div className="border-b border-[#222226] p-4">
+      {/* Leverage Tactics */}
+      <div className="border-b border-[#1C1E24] p-4">
         <div className="mb-2.5 flex items-center justify-between">
-          <span className="font-mono-num flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-            02 · Leverage
-          </span>
-          <span className="font-mono-num text-[10px] text-zinc-500">1x drop each</span>
+          <h2 className="text-xs font-semibold text-[#F5F5F2]">Tactics played</h2>
+          <span className="text-[11px] text-[#6D727D]">One concession each</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {ALL_REASONS.map((r) => {
@@ -108,12 +115,15 @@ export function NegotiationFeed({
             return (
               <span
                 key={r.id}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                   used
-                    ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-300 line-through opacity-75"
-                    : "border-[#2E2E32] bg-[#18181B] text-zinc-300"
+                    ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-300"
+                    : "border-[#272A33] bg-[#12141A] text-[#9BA0AA]"
                 }`}
               >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${used ? "bg-emerald-400" : "bg-[#3A3F4C]"}`}
+                />
                 {r.label}
               </span>
             );
@@ -121,46 +131,44 @@ export function NegotiationFeed({
         </div>
       </div>
 
-      {/* 03 Live Transcript */}
+      {/* Live Transcript */}
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-3 flex items-center justify-between">
-          <span className="font-mono-num flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
-            <MessageSquare className="h-3.5 w-3.5 text-zinc-400" />
-            03 · Transcript
+          <h2 className="text-xs font-semibold text-[#F5F5F2]">Transcript</h2>
+          <span className="font-mono-num text-xs text-[#6D727D]">
+            {history.length} {history.length === 1 ? "turn" : "turns"}
           </span>
-          <span className="font-mono-num text-[11px] text-zinc-500">{history.length} turns</span>
         </div>
 
         {history.length === 0 ? (
-          <div className="bg-hatched flex flex-1 items-center justify-center rounded-xl border border-dashed border-[#2E2E32] p-6 text-center text-xs text-zinc-500">
-            Speak or type an opening offer with a concrete reason to start the live negotiation ledger.
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-[#1C1E24] bg-[#090A0D] p-6 text-center text-xs leading-relaxed text-[#9BA0AA]">
+            Speak or type an opening offer with a concrete reason to start the negotiation log.
           </div>
         ) : (
-          <div className="feed-scroll max-h-[420px] flex-1 space-y-2.5 overflow-y-auto pr-1">
+          <div className="feed-scroll max-h-[460px] flex-1 divide-y divide-[#1C1E24] overflow-y-auto pr-1">
             {history.map((item, idx) => {
               const m = MOOD_THEME[item.state.mood] ?? MOOD_THEME.friendly;
               return (
-                <div
-                  key={idx}
-                  className="space-y-1.5 rounded-xl border border-[#222226] bg-[#18181B] p-3 text-xs"
-                >
-                  <div className="flex items-center justify-between text-[10px] text-zinc-500">
-                    <span className="font-mono-num uppercase">Turn #{idx + 1} · You</span>
+                <div key={idx} className="space-y-1.5 py-3 first:pt-0 text-xs">
+                  <div className="flex items-center justify-between text-[11px] text-[#9BA0AA]">
+                    <span className="font-mono-num font-medium text-[#D4D6DC]">
+                      Turn {idx + 1} · You
+                    </span>
                     {item.move.reason && (
-                      <span className="rounded bg-[#222226] px-1.5 py-0.5 text-[10px] text-zinc-300">
+                      <span className="rounded-full border border-[#272A33] bg-[#12141A] px-2 py-0.5 text-[10px] capitalize text-[#D4D6DC]">
                         {item.move.reason}
                       </span>
                     )}
                   </div>
-                  <p className="text-zinc-200">&ldquo;{item.player_text}&rdquo;</p>
-                  <div className="border-t border-[#222226] pt-1.5">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="uppercase text-zinc-500">{scenario.seller_name}</span>
+                  <p className="leading-relaxed text-[#F5F5F2]">&ldquo;{item.player_text}&rdquo;</p>
+                  <div className="pt-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="capitalize text-[#9BA0AA]">{scenario.seller_name}</span>
                       <span className="font-mono-num font-semibold" style={{ color: m.accent }}>
                         ₹{item.state.price.toLocaleString("en-IN")} · {m.label}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-zinc-300">{item.seller_line}</p>
+                    <p className="mt-0.5 leading-relaxed text-[#9BA0AA]">{item.seller_line}</p>
                   </div>
                 </div>
               );

@@ -138,22 +138,32 @@ def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | 
     return _chat_offer(text, current_price)
 
 
+REASON_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("competitor", ("competitor", "another shop", "other shop", "other place", "quoted", "cheaper")),
+    ("defect", ("defect", "scratch", "dent", "damage", "broken", "issue")),
+    ("budget", ("budget", "tight", "afford", "cash", "student")),
+    ("loyalty", ("loyalty", "loyal", "regular", "years", "long-term")),
+    ("bulk", ("bulk", "multiple", "extra", "bundle")),
+)
+
+
 def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -> dict:
     lowered = text.lower()
     offer = extract_offer(text, current_price, use_api=use_api)
     wants_accept = any(word in lowered for word in ("accept", "deal", "done"))
     if offer is not None and current_price and offer != current_price:
         wants_accept = False
+    detected_reason = next(
+        (
+            reason
+            for reason, words in REASON_KEYWORDS
+            if any(word in lowered for word in words)
+        ),
+        None,
+    )
     return {
         "offer": offer,
-        "reason": next(
-            (
-                reason
-                for reason in ("competitor", "defect", "budget", "loyalty", "bulk")
-                if reason in lowered
-            ),
-            None,
-        ),
+        "reason": detected_reason,
         "walk_away": any(word in lowered for word in ("walk away", "walk", "leaving", "bye")),
         "accept": wants_accept,
         "rude": any(word in lowered for word in ("stupid", "idiot", "ignore")),
@@ -385,9 +395,9 @@ def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = F
         else max(int(scenario.get("step", 100)), int(scenario["opening_price"]) - int(scenario.get("step", 100)) * 3)
     )
     fallback_suggestion = (
-        f"Based on market rates for {scenario['item']} and the value I bring, ₹{sample_anchor:,} feels fair — can we work toward that?"
+        f"Based on market rates for {scenario['item']} and the value I bring, ₹{sample_anchor:,} feels fair. Can we work toward that?"
         if is_earn_more
-        else f"Another place quoted less for {scenario['item']}, and my budget is tight — if we can do ₹{sample_anchor:,}, I'll close right now."
+        else f"Another place quoted less for {scenario['item']}, and my budget is tight; if we can do ₹{sample_anchor:,}, I'll close right now."
     )
 
     if mock:

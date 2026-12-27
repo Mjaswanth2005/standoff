@@ -8,7 +8,6 @@ import {
   RotateCcw,
   Share2,
   Smartphone,
-  Sparkles,
   Target,
   Trophy,
   XCircle,
@@ -37,9 +36,6 @@ export function ReportCard({
   const [copiedShare, setCopiedShare] = useState(false);
 
   const isDeal = report.status === "deal";
-  const radius = 26;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference * (1 - Math.min(100, Math.max(0, report.score)) / 100);
 
   const handleSave = async () => {
     setSaving(true);
@@ -59,10 +55,10 @@ export function ReportCard({
     const t = report.takeaway;
     const text = [
       `Standoff Take-Away: ${t.title} (${t.seller_name})`,
-      `• Opening offer: ₹${t.opening_offer.toLocaleString("en-IN")}`,
-      `• Reason 1: ${t.reasons[0]}`,
-      `• Reason 2: ${t.reasons[1]}`,
-      `• Walk-away price: ₹${t.walk_away_price.toLocaleString("en-IN")}`,
+      `- Opening offer: ₹${t.opening_offer.toLocaleString("en-IN")}`,
+      `- Reason 1: ${t.reasons[0]}`,
+      `- Reason 2: ${t.reasons[1]}`,
+      `- Walk-away price: ₹${t.walk_away_price.toLocaleString("en-IN")}`,
     ].join("\n");
     await navigator.clipboard.writeText(text).catch(() => undefined);
     setCopiedCard(true);
@@ -76,189 +72,198 @@ export function ReportCard({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      {/* Outcome Header Plate anchored by MengTo 3D contour sculpture */}
       <div
-        className={`rounded-2xl border p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
-          isDeal
-            ? "border-emerald-400/40 bg-[radial-gradient(circle_at_85%_15%,rgba(16,185,129,0.22),rgba(17,18,24,0.94)_70%)]"
-            : "border-red-400/40 bg-[radial-gradient(circle_at_85%_15%,rgba(239,68,68,0.22),rgba(17,18,24,0.94)_70%)]"
+        className={`relative overflow-hidden rounded-2xl border p-4 ${
+          isDeal ? "border-emerald-400/35 bg-[#12141A]" : "border-red-400/35 bg-[#12141A]"
         }`}
       >
-        <div className="flex items-center justify-between">
+        <img
+          src="/images/standoff-contour-plate.jpg"
+          alt=""
+          width={1344}
+          height={756}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30 mix-blend-screen"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090A0D]/90 via-[#090A0D]/65 to-[#090A0D]/40" />
+
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="font-mono-num flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-zinc-200">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F2]">
               {isDeal ? (
-                <Trophy className="h-3.5 w-3.5 text-emerald-400" />
+                <Trophy className="h-4 w-4 text-emerald-400" />
               ) : (
-                <XCircle className="h-3.5 w-3.5 text-red-400" />
+                <XCircle className="h-4 w-4 text-red-400" />
               )}
-              {isDeal ? "Deal Sealed" : "Walked Away — No Deal"}
-            </span>
-            <p className="mt-1 text-xs text-zinc-400">{scenario.title} · Secret limit unlocked</p>
-            <p className="font-mono-num mt-2 text-xs text-zinc-300">
+              <span>{isDeal ? "Deal Sealed" : "Walked Away: No Deal"}</span>
+            </div>
+            <p className="mt-1 text-xs text-[#9BA0AA]">
+              {scenario.title} · Secret limit unlocked
+            </p>
+            <p className="font-mono-num mt-2 text-xs text-[#D4D6DC]">
               Price {report.base_score}/70 · Politeness +{report.politeness_bonus}/30
             </p>
           </div>
 
-          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
-            <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64">
-              <circle cx="32" cy="32" r={radius} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="5" />
-              <circle
-                cx="32"
-                cy="32"
-                r={radius}
-                fill="none"
-                stroke={isDeal ? "#10B981" : "#EF4444"}
-                strokeWidth="5"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={offset}
-              />
-            </svg>
-            <span className="font-mono-num absolute text-base font-bold text-white">{report.score}</span>
+          <div className="text-right">
+            <div className="text-xs text-[#9BA0AA]">Overall score</div>
+            <div className="font-display font-mono-num text-3xl font-bold text-[#F5F5F2]">
+              {report.score}
+              <span className="text-base font-normal text-[#9BA0AA]">/100</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Custom Target Score Banner */}
-      {report.target_eval && (
-        <div
-          className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs ${
-            report.target_eval.hit
-              ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-200"
-              : "border-amber-400/35 bg-amber-500/10 text-amber-200"
-          }`}
-        >
-          <span className="flex items-center gap-2 font-medium">
-            <Target className="h-4 w-4 shrink-0" />
-            Your target ₹{report.target_eval.target_price.toLocaleString("en-IN")}:{" "}
-            <strong>{report.target_eval.hit ? "Target Hit!" : "Missed target"}</strong>
-          </span>
-          <span className="font-mono-num font-bold">{report.target_eval.score}/100</span>
-        </div>
-      )}
+      {/* Balanced 2-Column Outcome Breakdown (keeps Take-Away & Play Again visible cleanly) */}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <div className="space-y-2.5">
+          {report.target_eval && (
+            <div
+              className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs ${
+                report.target_eval.hit
+                  ? "border-emerald-400/35 bg-emerald-500/10 text-emerald-200"
+                  : "border-amber-400/35 bg-amber-500/10 text-amber-200"
+              }`}
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <Target className="h-4 w-4 shrink-0" />
+                Target ₹{report.target_eval.target_price.toLocaleString("en-IN")}:{" "}
+                <strong>{report.target_eval.hit ? "Target Hit" : "Missed target"}</strong>
+              </span>
+              <span className="font-mono-num font-bold">{report.target_eval.score}/100</span>
+            </div>
+          )}
 
-      <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Opening</div>
-          <div className="font-mono-num mt-1 text-base font-bold text-white">
-            ₹{report.opening_price.toLocaleString("en-IN")}
+          {/* Un-nested 3-column hairline financial summary */}
+          <div className="grid grid-cols-3 divide-x divide-[#1C1E24] rounded-xl border border-[#1C1E24] bg-[#12141A]">
+            <div className="p-3">
+              <div className="text-[11px] text-[#9BA0AA]">Opening</div>
+              <div className="font-mono-num mt-0.5 text-sm font-bold text-[#F5F5F2]">
+                ₹{report.opening_price.toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div className="p-3">
+              <div className="text-[11px] text-[#9BA0AA]">Final</div>
+              <div className="font-mono-num mt-0.5 text-sm font-bold text-[#F5F5F2]">
+                ₹{report.final_price.toLocaleString("en-IN")}
+              </div>
+            </div>
+            <div className="p-3">
+              <div className="text-[11px] text-amber-300">Secret limit</div>
+              <div className="font-mono-num mt-0.5 text-sm font-bold text-amber-300">
+                ₹{report.limit.toLocaleString("en-IN")}
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Final</div>
-          <div className="font-mono-num mt-1 text-base font-bold text-white">
-            ₹{report.final_price.toLocaleString("en-IN")}
-          </div>
-        </div>
-        <div className="rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">Secret Limit</div>
-          <div className="font-mono-num mt-1 text-base font-bold text-amber-300">
-            ₹{report.limit.toLocaleString("en-IN")}
-          </div>
-        </div>
-      </div>
 
-      {/* Post-Round Coach Card */}
-      {report.coach && report.coach.weakest_quote && (
-        <div className="rounded-2xl border border-violet-400/30 bg-violet-500/[0.07] p-4 text-xs">
-          <div className="flex items-center gap-1.5 font-mono-num text-[11px] font-semibold uppercase tracking-wider text-violet-300">
-            <MessageSquareQuote className="h-3.5 w-3.5" />
-            Coach · Turn #{report.coach.turn} Weakest Line
-          </div>
-          <p className="mt-2 rounded-lg border border-white/10 bg-black/35 px-3 py-2 text-zinc-300 italic">
-            &ldquo;{report.coach.weakest_quote}&rdquo;
-          </p>
-          <p className="mt-2 text-zinc-300">{report.coach.why_weak}</p>
-          <div className="mt-2.5 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-emerald-100">
-            <span className="font-mono-num mr-1.5 text-[10px] font-bold uppercase text-emerald-300">
-              Say instead:
-            </span>
-            {report.coach.say_instead}
-          </div>
-        </div>
-      )}
-
-      {/* Take-Away Cheat Sheet for Phone */}
-      {report.takeaway && (
-        <div className="rounded-2xl border border-white/12 bg-white/[0.03] p-4 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 font-mono-num text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-              <Smartphone className="h-3.5 w-3.5 text-[#FB923C]" />
-              Phone Take-Away Card
-            </span>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              maxLength={40}
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              placeholder="Your nickname"
+              disabled={saved}
+              className="flex-1 rounded-xl border border-[#272A33] bg-[#090A0D] px-3.5 py-2 text-sm text-[#F5F5F2] placeholder:text-[#6D727D] focus:border-[#E8FF47] focus:outline-none"
+            />
             <button
               type="button"
-              onClick={copyTakeaway}
-              className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/[0.1]"
+              onClick={handleSave}
+              disabled={saving || saved}
+              className="rounded-xl border border-[#272A33] bg-[#16181F] px-4 py-2 text-xs font-semibold text-[#F5F5F2] transition hover:border-[#F5F5F2]/30 disabled:opacity-50"
             >
-              {copiedCard ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-              {copiedCard ? "Copied" : "Copy"}
+              {saved ? "Saved" : saving ? "Saving..." : "Save score"}
             </button>
           </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5">
-              <div className="text-[10px] uppercase text-zinc-400">Open With</div>
-              <div className="font-mono-num mt-0.5 text-sm font-bold text-white">
-                ₹{report.takeaway.opening_offer.toLocaleString("en-IN")}
-              </div>
-            </div>
-            <div className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5">
-              <div className="text-[10px] uppercase text-zinc-400">Walk Away At</div>
-              <div className="font-mono-num mt-0.5 text-sm font-bold text-amber-300">
-                ₹{report.takeaway.walk_away_price.toLocaleString("en-IN")}
-              </div>
-            </div>
+          {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={shareChallenge}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-[#272A33] bg-[#12141A] py-2.5 text-xs font-semibold text-[#F5F5F2] transition hover:border-[#F5F5F2]/30"
+            >
+              {copiedShare ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5" />
+              )}
+              {copiedShare ? "Link Copied" : "Challenge Friend"}
+            </button>
+            <button
+              type="button"
+              onClick={onPlayAgain}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8FF47] py-2.5 text-xs font-bold text-[#090A0D] transition hover:brightness-95"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Play Again
+            </button>
           </div>
-          <ul className="mt-2.5 space-y-1 text-zinc-300">
-            {report.takeaway.reasons.map((r, i) => (
-              <li key={i} className="flex items-start gap-1.5">
-                <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-sky-300" />
-                <span>{r}</span>
-              </li>
-            ))}
-          </ul>
         </div>
-      )}
 
-      <div className="flex gap-2">
-        <input
-          type="text"
-          maxLength={40}
-          value={nickname}
-          onChange={(e) => setNickname(e.target.value)}
-          placeholder="Your nickname"
-          disabled={saved}
-          className="flex-1 rounded-xl border border-[#2E2E32] bg-[#18181B] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-white/40 focus:outline-none"
-        />
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving || saved}
-          className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#111113] transition hover:bg-zinc-200 disabled:opacity-50"
-        >
-          {saved ? "Saved" : saving ? "Saving..." : "Save score"}
-        </button>
-      </div>
-      {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+        <div className="space-y-2.5">
+          {report.coach && report.coach.weakest_quote && (
+            <div className="rounded-xl border border-[#272A33] bg-[#12141A] p-3.5 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-sky-300">
+                <MessageSquareQuote className="h-3.5 w-3.5" />
+                Coaching feedback (Turn {report.coach.turn})
+              </div>
+              <p className="mt-1.5 text-[#D4D6DC] italic">
+                &ldquo;{report.coach.weakest_quote}&rdquo;
+              </p>
+              <p className="mt-1 leading-relaxed text-[#9BA0AA]">{report.coach.why_weak}</p>
+              <p className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-100">
+                <strong className="mr-1.5 text-emerald-300">Say instead:</strong>
+                {report.coach.say_instead}
+              </p>
+            </div>
+          )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={shareChallenge}
-          className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2E2E32] bg-[#1C1C20] py-2.5 text-xs font-semibold text-zinc-100 transition hover:border-white/30 hover:bg-[#242429]"
-        >
-          {copiedShare ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
-          {copiedShare ? "Link Copied!" : "Challenge Friend"}
-        </button>
-        <button
-          type="button"
-          onClick={onPlayAgain}
-          className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8FF47] py-2.5 text-xs font-bold text-[#0B0C0E] transition hover:brightness-95"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Play Again
-        </button>
+          {report.takeaway && (
+            <div className="rounded-xl border border-[#272A33] bg-[#12141A] p-3.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-semibold text-[#F5F5F2]">
+                  <Smartphone className="h-3.5 w-3.5 text-[#E8FF47]" />
+                  Phone Take-Away Card
+                </span>
+                <button
+                  type="button"
+                  onClick={copyTakeaway}
+                  className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-[11px] text-[#D4D6DC] hover:text-white"
+                >
+                  {copiedCard ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {copiedCard ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <div className="mt-2.5 flex items-center justify-between border-y border-[#1C1E24] py-2">
+                <div>
+                  <span className="text-[#9BA0AA]">Open with </span>
+                  <strong className="font-mono-num text-[#F5F5F2]">
+                    ₹{report.takeaway.opening_offer.toLocaleString("en-IN")}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[#9BA0AA]">Walk away </span>
+                  <strong className="font-mono-num text-amber-300">
+                    ₹{report.takeaway.walk_away_price.toLocaleString("en-IN")}
+                  </strong>
+                </div>
+              </div>
+              <ul className="mt-2 space-y-1 text-[#9BA0AA]">
+                {report.takeaway.reasons.map((r, i) => (
+                  <li key={i}>• {r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

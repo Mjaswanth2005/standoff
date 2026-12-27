@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, X } from "lucide-react";
+import { SlidersHorizontal, X } from "lucide-react";
 import type { CustomScenarioConfig } from "@/lib/types";
 
 const LANGUAGES = [
@@ -62,17 +62,24 @@ export function CreateScenarioModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="glass-hud max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[#111218] p-5">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="custom-scenario-heading"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+    >
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#272A33] bg-[#12141A] p-5 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#1C1E24] pb-3.5">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-[#F2542D]" />
-            <h2 className="font-display text-lg font-bold text-white">Create Your Own Scenario</h2>
+            <SlidersHorizontal className="h-4 w-4 text-[#E8FF47]" />
+            <h2 id="custom-scenario-heading" className="font-display text-lg font-bold text-[#F5F5F2]">
+              Create Your Own Scenario
+            </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+            className="rounded-lg p-1.5 text-[#9BA0AA] hover:bg-[#1C1E24] hover:text-[#F5F5F2]"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
@@ -82,22 +89,18 @@ export function CreateScenarioModal({
         <form onSubmit={submit} className="mt-4 space-y-3.5 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Scenario Title
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Scenario title</label>
               <input
                 type="text"
                 required
                 maxLength={60}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Person / Counterparty
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Person / counterparty</label>
               <input
                 type="text"
                 required
@@ -105,76 +108,66 @@ export function CreateScenarioModal({
                 value={sellerName}
                 onChange={(e) => setSellerName(e.target.value)}
                 placeholder="e.g. photographer, HR, landlord"
-                className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-[#F5F5F2] placeholder:text-[#6D727D] focus:border-[#E8FF47] focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Item / Service / Role
-            </label>
+            <label className="block text-xs font-medium text-[#9BA0AA]">Item / service / role</label>
             <input
               type="text"
               required
               maxLength={80}
               value={item}
               onChange={(e) => setItem(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white focus:border-[#F2542D] focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-2.5">
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Goal
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Goal</label>
               <select
                 value={direction}
                 onChange={(e) => setDirection(e.target.value as "pay_less" | "earn_more")}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#0A0A0D] px-2.5 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-2.5 py-2 text-xs text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               >
                 <option value="pay_less">Pay Less</option>
                 <option value="earn_more">Earn More</option>
               </select>
             </div>
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Opening ₹
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Opening ₹</label>
               <input
                 type="number"
                 min={50}
                 required
                 value={openingPrice}
                 onChange={(e) => setOpeningPrice(e.target.value)}
-                className="font-mono-num mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white focus:border-[#F2542D] focus:outline-none"
+                className="font-mono-num mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               />
             </div>
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Your Target ₹
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Your Target ₹</label>
               <input
                 type="number"
                 min={1}
                 value={targetPrice}
                 onChange={(e) => setTargetPrice(e.target.value)}
                 placeholder="Optional"
-                className="font-mono-num mt-1 w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-white focus:border-[#F2542D] focus:outline-none"
+                className="font-mono-num mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-[#F5F5F2] placeholder:text-[#6D727D] focus:border-[#E8FF47] focus:outline-none"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Difficulty
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Difficulty</label>
               <select
                 value={difficulty}
                 onChange={(e) => setDifficulty(e.target.value as "easy" | "medium" | "hard")}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#0A0A0D] px-3 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-xs text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               >
                 <option value="easy">Easy (35% room, 9 turns)</option>
                 <option value="medium">Medium (25% room, 8 turns)</option>
@@ -182,15 +175,13 @@ export function CreateScenarioModal({
               </select>
             </div>
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Seller Tone
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Seller Tone</label>
               <select
                 value={tone}
                 onChange={(e) =>
                   setTone(e.target.value as "friendly" | "firm" | "skeptical" | "impatient" | "polite")
                 }
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#0A0A0D] px-3 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-xs text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               >
                 <option value="friendly">Friendly</option>
                 <option value="polite">Polite</option>
@@ -203,13 +194,11 @@ export function CreateScenarioModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Language
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Language</label>
               <select
                 value={languageCode}
                 onChange={(e) => setLanguageCode(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#0A0A0D] px-3 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-xs text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               >
                 {LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -219,13 +208,11 @@ export function CreateScenarioModal({
               </select>
             </div>
             <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Voice Gender
-              </label>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Voice Gender</label>
               <select
                 value={sellerGender}
                 onChange={(e) => setSellerGender(e.target.value as "male" | "female")}
-                className="mt-1 w-full rounded-xl border border-white/15 bg-[#0A0A0D] px-3 py-2 text-xs text-white focus:border-[#F2542D] focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-[#272A33] bg-[#090A0D] px-3 py-2 text-xs text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none"
               >
                 <option value="male">Male Voice</option>
                 <option value="female">Female Voice</option>
@@ -237,13 +224,13 @@ export function CreateScenarioModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-medium text-zinc-300 hover:bg-white/[0.08]"
+              className="rounded-xl border border-[#272A33] bg-[#090A0D] px-4 py-2 text-xs font-medium text-[#9BA0AA] hover:text-[#F5F5F2]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[#E8FF47] px-5 py-2 text-xs font-bold text-[#0B0C0E] shadow-[0_6px_22px_rgba(232,255,71,0.28)] transition hover:brightness-95"
+              className="rounded-xl bg-[#E8FF47] px-5 py-2 text-xs font-bold text-[#090A0D] transition hover:brightness-95"
             >
               Start Practice Round
             </button>

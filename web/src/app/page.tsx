@@ -53,6 +53,7 @@ const EARN_MORE_STARTERS = [
 const MAX_RECORD_SECONDS = 30;
 
 export default function HomePage() {
+  const [initialized, setInitialized] = useState<boolean>(false);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [selectedId, setSelectedId] = useState<string>("scooter");
   const [customConfig, setCustomConfig] = useState<CustomScenarioConfig | null>(null);
@@ -169,6 +170,7 @@ export default function HomePage() {
         setShowMockToggle(!health.has_api_key || devMode);
         setDownloadEnabled(Boolean(health.download_enabled));
         setScenarios(scenList);
+        setInitialized(true);
 
         if (shared?.friendScore !== null && shared?.friendScore !== undefined) {
           setFriendChallenge({
@@ -204,7 +206,10 @@ export default function HomePage() {
           });
         }
       } catch {
-        if (!cancelled) setErrorMsg("Backend API is unreachable. Start FastAPI on port 8000.");
+        if (!cancelled) {
+          setInitialized(true);
+          setErrorMsg("Backend API is unreachable. Start FastAPI on port 8000.");
+        }
       }
     }
     init();
@@ -417,17 +422,12 @@ export default function HomePage() {
   const starters =
     activeScenario?.direction === "earn_more" ? EARN_MORE_STARTERS : PAY_LESS_STARTERS;
 
-  // Radial Complication Ring math (recent.design inspiration)
-  const ringR = 20;
-  const ringCirc = 2 * Math.PI * ringR;
-  const ringOffset = ringCirc * (1 - Math.max(0, Math.min(100, patience)) / 100);
-
-  // One dominant BorderBeam per viewport (beam-glow-states guardrail)
+  // Enforce one dominant active BorderBeam per viewport
   const passageBeamActive = busy || isSpeaking;
   const micBeamActive = recording && !passageBeamActive;
 
   return (
-    <div className="bg-dot-matrix min-h-screen w-full overflow-x-hidden text-zinc-100">
+    <div className="min-h-screen w-full overflow-x-hidden bg-[#090A0D] text-[#F5F5F2]">
       <CreateScenarioModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -441,54 +441,63 @@ export default function HomePage() {
       />
 
       {/* Full-Bleed Top Studio Header */}
-      <header className="sticky top-0 z-30 w-full border-b border-[#222328] bg-[#0B0C0E]/92 backdrop-blur-xl">
-        <div className="flex w-full items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E8FF47] text-sm font-bold text-[#0B0C0E]">
+      <header className="sticky top-0 z-30 w-full border-b border-[#1C1E24] bg-[#0D0E12]/92 backdrop-blur-xl">
+        <div className="flex w-full items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E8FF47] text-xs font-bold text-[#090A0D]">
               S
             </div>
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="font-display text-lg font-bold tracking-tight text-white">Standoff</h1>
-              <span className="hidden font-mono-num text-[11px] uppercase tracking-widest text-zinc-500 sm:inline">
-                Voice Bargaining Studio
-              </span>
-            </div>
+            <h1 className="font-display text-base font-bold tracking-tight text-[#F5F5F2] sm:text-lg">
+              Standoff
+            </h1>
           </div>
 
-          {/* Center Live Link Pill (collectui.com green-dot presence + thinking-orbs inline activity) */}
           <div
             role="status"
             aria-live="polite"
-            className="hidden items-center gap-2.5 rounded-full border border-[#2E3038] bg-[#131418] px-3.5 py-1 font-mono-num text-[11px] text-zinc-300 md:flex"
+            className="hidden items-center gap-2.5 rounded-full border border-[#272A33] bg-[#090A0D] px-3.5 py-1 text-xs text-[#D4D6DC] md:flex"
           >
-            {recording ? (
-              <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
+            {!initialized ? (
+              <>
+                <span className="h-2 w-2 rounded-full bg-[#6D727D]" />
+                <span>Connecting studio...</span>
+              </>
+            ) : recording ? (
+              <>
+                <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
+                <span>Listening...</span>
+              </>
             ) : busy ? (
-              <ThinkingOrb state="solving" size={20} theme="dark" aria-hidden="true" />
+              <>
+                <ThinkingOrb state="solving" size={20} theme="dark" aria-hidden="true" />
+                <span>Evaluating...</span>
+              </>
             ) : isSpeaking ? (
-              <ThinkingOrb state="composing" size={20} theme="dark" aria-hidden="true" />
+              <>
+                <ThinkingOrb state="composing" size={20} theme="dark" aria-hidden="true" />
+                <span>Speaking...</span>
+              </>
             ) : (
-              <span
-                className={`h-2 w-2 rounded-full ${mock ? "bg-zinc-400" : "bg-emerald-400 animate-pulse"}`}
-              />
+              <>
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    mock ? "bg-sky-400" : "bg-emerald-400"
+                  }`}
+                />
+                <span>{mock ? "Practice mode" : "Sarvam live"}</span>
+              </>
             )}
-            <span>
-              {recording
-                ? "Listening…"
-                : busy
-                ? "Evaluating…"
-                : isSpeaking
-                ? "Speaking…"
-                : mock
-                ? "Practice · Local"
-                : "Live · Sarvam AI"}
-            </span>
-            <span className="text-zinc-600">|</span>
-            <span className="text-zinc-200">{activeScenario?.title ?? "Loading"}</span>
-            <span className="text-zinc-600">|</span>
-            <span>
-              T{turn}/{maxTurns}
-            </span>
+
+            {initialized && activeScenario && (
+              <>
+                <span className="text-[#3A3F4C]">·</span>
+                <span className="font-medium text-[#F5F5F2]">{activeScenario.title}</span>
+                <span className="text-[#3A3F4C]">·</span>
+                <span className="font-mono-num text-[#9BA0AA]">
+                  Turn {turn}/{maxTurns}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -505,9 +514,9 @@ export default function HomePage() {
                     useMock: nextMock,
                   });
                 }}
-                className={`font-mono-num rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider transition ${
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                   mock
-                    ? "border-[#2E3038] bg-[#16171C] text-zinc-300 hover:bg-[#1E2027]"
+                    ? "border-[#272A33] bg-[#12141A] text-[#D4D6DC] hover:border-[#3A3F4C]"
                     : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
                 }`}
               >
@@ -517,9 +526,14 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => shareScenarioLink()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-[#1E2027]"
+              aria-label="Share scenario link"
+              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
             >
-              {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Share2 className="h-3.5 w-3.5" />}
+              {copiedLink ? (
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5" />
+              )}
               <span className="hidden sm:inline">{copiedLink ? "Copied" : "Share"}</span>
             </button>
             <button
@@ -534,7 +548,7 @@ export default function HomePage() {
                 })
               }
               title="Restart round"
-              className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-[#1E2027] disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Reset</span>
@@ -543,9 +557,9 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setShowAdmin((v) => !v)}
-                className="rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs text-zinc-300 transition hover:bg-[#1E2027]"
+                className="rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs text-[#D4D6DC] transition hover:border-[#3A3F4C]"
               >
-                CSV
+                Exports
               </button>
             )}
           </div>
@@ -553,7 +567,7 @@ export default function HomePage() {
       </header>
 
       {downloadEnabled && showAdmin && (
-        <div className="w-full border-b border-[#222328] bg-[#131418] px-4 py-3 sm:px-6">
+        <div className="w-full border-b border-[#1C1E24] bg-[#0D0E12] px-4 py-3 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-1 flex-wrap items-center gap-2">
               <input
@@ -561,19 +575,19 @@ export default function HomePage() {
                 value={downloadPassword}
                 onChange={(e) => setDownloadPassword(e.target.value)}
                 placeholder="Admin download password"
-                className="min-w-[200px] flex-1 rounded-lg border border-[#2E3038] bg-[#0B0C0E] px-3 py-1.5 text-xs text-white focus:border-white/40 focus:outline-none sm:max-w-xs"
+                className="min-w-[200px] flex-1 rounded-lg border border-[#272A33] bg-[#090A0D] px-3 py-1.5 text-xs text-[#F5F5F2] focus:border-[#E8FF47] focus:outline-none sm:max-w-xs"
               />
               <button
                 type="button"
                 onClick={() => downloadCsv("scores")}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1E2027]"
+                className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs text-[#D4D6DC] hover:text-white"
               >
                 <Download className="h-3.5 w-3.5" /> scores.csv
               </button>
               <button
                 type="button"
                 onClick={() => downloadCsv("feedback")}
-                className="flex items-center gap-1.5 rounded-lg border border-[#2E3038] bg-[#16171C] px-3 py-1.5 text-xs text-zinc-200 hover:bg-[#1E2027]"
+                className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs text-[#D4D6DC] hover:text-white"
               >
                 <Download className="h-3.5 w-3.5" /> feedback.csv
               </button>
@@ -582,7 +596,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setShowAdmin(false)}
-              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+              className="rounded-lg p-1 text-[#9BA0AA] hover:text-white"
               aria-label="Close admin panel"
             >
               <X className="h-4 w-4" />
@@ -591,10 +605,10 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Full-Viewport 100vw Edge-to-Edge 3-Pane Split */}
-      <main className="flex min-h-[calc(100vh-57px)] w-full flex-col lg:flex-row">
-        {/* Mobile Scenario Switcher + Create Custom */}
-        <div className="flex gap-2 border-b border-[#222328] bg-[#0B0C0E] p-3 lg:hidden">
+      {/* Full-Viewport 100vw Edge-to-Edge Studio Split */}
+      <main className="flex min-h-[calc(100vh-50px)] w-full flex-col lg:flex-row">
+        {/* Mobile Scenario Switcher */}
+        <div className="flex gap-2 border-b border-[#1C1E24] bg-[#0D0E12] p-3 lg:hidden">
           <div className="relative flex-1">
             <select
               aria-label="Choose scenario"
@@ -608,33 +622,33 @@ export default function HomePage() {
                 setSelectedId(nextId);
                 startRound({ scenarioId: nextId, target: targetPrice, useMock: mock });
               }}
-              className="w-full appearance-none rounded-lg border border-[#2E3038] bg-[#131418] px-3 py-2 pr-8 text-sm font-medium text-white focus:outline-none"
+              className="select-clean w-full appearance-none rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-2 pr-8 text-sm font-medium text-[#F5F5F2] focus:outline-none"
             >
               {customConfig && (
-                <option value="__custom__" className="bg-[#131418] text-white">
+                <option value="__custom__" className="bg-[#12141A] text-[#F5F5F2]">
                   {customConfig.title} · ₹{customConfig.opening_price.toLocaleString("en-IN")}
                 </option>
               )}
               {scenarios.map((s) => (
-                <option key={s.id} value={s.id} className="bg-[#131418] text-white">
+                <option key={s.id} value={s.id} className="bg-[#12141A] text-[#F5F5F2]">
                   {s.title} · ₹{s.opening_price.toLocaleString("en-IN")}
                 </option>
               ))}
             </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9BA0AA]" />
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={() => setCreateOpen(true)}
-            className="flex shrink-0 items-center gap-1 rounded-lg bg-[#E8FF47] px-3 py-2 text-xs font-bold text-[#0B0C0E]"
+            className="flex shrink-0 items-center gap-1 rounded-lg bg-[#E8FF47] px-3 py-2 text-xs font-bold text-[#090A0D]"
           >
             <Plus className="h-3.5 w-3.5" /> Custom
           </button>
         </div>
 
-        {/* LEFT RAIL */}
-        <div className="hidden shrink-0 border-r border-[#222328] bg-[#0B0C0E]/90 lg:block lg:w-[290px] xl:w-[320px]">
+        {/* Left Scenario Rail */}
+        <div className="hidden shrink-0 border-r border-[#1C1E24] bg-[#0D0E12] lg:block lg:w-[280px] xl:w-[300px]">
           <ScenarioSidebar
             scenarios={scenarios}
             selectedId={selectedId}
@@ -650,8 +664,24 @@ export default function HomePage() {
           />
         </div>
 
-        {/* CENTER FLUID ARENA (with 3D Energy Mesh backdrop) */}
-        <section className="order-1 relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden lg:order-2">
+        {/* Center Voice & Negotiation Stage */}
+        <section className="order-1 relative flex min-w-0 flex-1 flex-col justify-between overflow-hidden bg-[#090A0D] lg:order-2">
+          {/* Bespoke MengTo 3D Sphere Studio Visual integrated seamlessly into dark obsidian */}
+          <div className="pointer-events-none absolute -right-24 -top-20 hidden h-[360px] w-[360px] opacity-35 transition-transform duration-500 sm:block lg:h-[420px] lg:w-[420px]"
+            style={{
+              transform: isSpeaking ? "scale(1.05)" : recording ? "scale(1.03)" : "scale(1)",
+            }}
+          >
+            <img
+              src="/images/standoff-sphere-stage.jpg"
+              alt=""
+              width={1024}
+              height={1024}
+              aria-hidden="true"
+              className="h-full w-full object-contain mix-blend-screen [mask-image:radial-gradient(circle,black_38%,transparent_72%)]"
+            />
+          </div>
+
           <EnergyMeshCanvas
             mood={mood}
             micLevel={micLevel}
@@ -659,19 +689,19 @@ export default function HomePage() {
             isWorking={busy}
           />
 
-          <div className="relative z-10 space-y-4 p-4 sm:p-6">
+          <div className="relative z-10 space-y-3 p-4 sm:p-5">
             {friendChallenge && (
-              <div className="flex items-center justify-between rounded-xl border border-[#E8FF47]/35 bg-[#E8FF47]/10 px-4 py-2.5 text-xs text-[#E8FF47]">
+              <div className="flex items-center justify-between rounded-xl border border-[#E8FF47]/35 bg-[#E8FF47]/10 px-4 py-2 text-xs text-[#E8FF47]">
                 <span className="flex items-center gap-2 font-medium">
                   <Trophy className="h-4 w-4" />
-                  Challenge from <strong>{friendChallenge.name}</strong>: Beat {friendChallenge.score}/100!
+                  Challenge from <strong>{friendChallenge.name}</strong>: Beat {friendChallenge.score}/100
                 </span>
               </div>
             )}
 
-            {/* 01 Live Stage Panel */}
+            {/* Flat, Clean Counterparty Stage (zero nested card-in-card boxes) */}
             {activeScenario && gameState && (
-              <div className="rounded-2xl border border-[#222328] bg-[#131418]/82 p-5 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.07)]">
+              <div className="rounded-2xl border border-[#1C1E24] bg-[#12141A]/85 p-5 backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <MoodOrb
@@ -682,89 +712,70 @@ export default function HomePage() {
                       isRecording={recording}
                     />
                     <div>
-                      <div className="font-mono-num text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+                      <div className="text-xs font-medium text-[#9BA0AA]">
                         {activeScenario.title}
                         {activeScenario.language_code ? ` · ${activeScenario.language_code}` : ""}
                       </div>
-                      <h2 className="font-display text-2xl font-bold capitalize text-white sm:text-3xl">
+                      <h2 className="font-display text-2xl font-bold capitalize text-[#F5F5F2] sm:text-3xl">
                         {activeScenario.seller_name}
                       </h2>
-                      <p className="text-xs text-zinc-400">{activeScenario.item}</p>
+                      <p className="text-xs text-[#9BA0AA]">{activeScenario.item}</p>
                     </div>
                   </div>
                   <span
-                    className="font-mono-num shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider"
+                    className="shrink-0 rounded-full border px-3 py-1 text-xs font-semibold"
                     style={{
                       color: moodTheme.accent,
                       backgroundColor: moodTheme.pillBg,
                       borderColor: moodTheme.border,
                     }}
                   >
-                    {recording ? "Listening…" : busy ? "Solving…" : moodTheme.label}
+                    {recording ? "Listening..." : busy ? "Evaluating..." : moodTheme.label}
                   </span>
                 </div>
 
-                <div className="mt-5 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-[#222328] bg-[#0B0C0E]/85 p-4">
-                    <div className="font-mono-num text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
-                      Counter-Offer
+                {/* Open Price & Patience Strip separated by hairline */}
+                <div className="mt-5 grid grid-cols-1 gap-4 border-t border-[#1C1E24] pt-4 sm:grid-cols-2 sm:items-end">
+                  <div>
+                    <div className="text-xs text-[#9BA0AA]">Current counter-offer</div>
+                    <div className="mt-1 flex items-baseline gap-3">
+                      <span className="font-display font-mono-num text-3xl font-bold text-[#F5F5F2] sm:text-4xl">
+                        ₹{price.toLocaleString("en-IN")}
+                      </span>
+                      <span
+                        className={`font-mono-num text-xs font-semibold ${
+                          diff > 0 ? "text-emerald-400" : "text-[#9BA0AA]"
+                        }`}
+                      >
+                        {diff > 0
+                          ? activeScenario.direction === "earn_more"
+                            ? `+₹${diff.toLocaleString("en-IN")} gained`
+                            : `Saved ₹${diff.toLocaleString("en-IN")}`
+                          : "Opening quote"}
+                      </span>
                     </div>
-                    <div className="font-mono-num mt-1 text-3xl font-bold text-white sm:text-4xl">
-                      ₹{price.toLocaleString("en-IN")}
-                    </div>
-                    <span
-                      className={`font-mono-num mt-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                        diff > 0
-                          ? "bg-emerald-500/15 text-emerald-300"
-                          : "bg-[#16171C] text-zinc-400"
-                      }`}
-                    >
-                      {diff > 0
-                        ? activeScenario.direction === "earn_more"
-                          ? `+₹${diff.toLocaleString("en-IN")} gained`
-                          : `Saved ₹${diff.toLocaleString("en-IN")}`
-                        : "Opening quote"}
-                    </span>
                   </div>
 
-                  {/* Radial Complication Ring (recent.design inspiration) */}
-                  <div className="flex items-center justify-between rounded-xl border border-[#222328] bg-[#0B0C0E]/85 p-4">
-                    <div>
-                      <div className="font-mono-num text-[10px] font-semibold uppercase tracking-widest text-zinc-500">
-                        Patience
-                      </div>
-                      <div className="font-mono-num mt-1 text-3xl font-bold text-white">
-                        {patience}%
-                      </div>
-                      <div className="font-mono-num mt-1 text-xs text-zinc-400">
-                        Turn {turn}/{maxTurns}
-                      </div>
+                  <div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#9BA0AA]">Seller patience</span>
+                      <span className="font-mono-num font-semibold text-[#F5F5F2]">
+                        {patience}% · Turn {turn}/{maxTurns}
+                      </span>
                     </div>
-                    <svg className="h-14 w-14 shrink-0 -rotate-90" viewBox="0 0 52 52">
-                      <circle
-                        cx="26"
-                        cy="26"
-                        r={ringR}
-                        fill="none"
-                        stroke="#222328"
-                        strokeWidth="4.5"
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#1C1E24]">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.max(0, Math.min(100, patience))}%`,
+                          backgroundColor: patienceColor,
+                        }}
                       />
-                      <circle
-                        cx="26"
-                        cy="26"
-                        r={ringR}
-                        fill="none"
-                        stroke={patienceColor}
-                        strokeWidth="4.5"
-                        strokeLinecap="round"
-                        strokeDasharray={ringCirc}
-                        strokeDashoffset={ringOffset}
-                      />
-                    </svg>
+                    </div>
                   </div>
                 </div>
 
-                {/* Target Price Bar */}
+                {/* Inline Target Price Bar */}
                 {turn === 0 && gameState.status === "playing" && (
                   <form
                     onSubmit={(e) => {
@@ -779,7 +790,7 @@ export default function HomePage() {
                         useMock: mock,
                       });
                     }}
-                    className="mt-3 flex items-center gap-2 rounded-xl border border-[#222328] bg-[#0B0C0E]/85 px-3 py-2 text-xs"
+                    className="mt-4 flex items-center gap-2 border-t border-[#1C1E24] pt-3 text-xs"
                   >
                     <Target className="h-3.5 w-3.5 shrink-0 text-[#E8FF47]" />
                     <input
@@ -787,33 +798,33 @@ export default function HomePage() {
                       min={1}
                       value={targetInput}
                       onChange={(e) => setTargetInput(e.target.value)}
-                      placeholder="Set your walk-away target ₹ (optional)"
-                      className="font-mono-num w-full bg-transparent text-xs text-white placeholder:text-zinc-500 focus:outline-none"
+                      placeholder="Target ₹ (optional)"
+                      className="font-mono-num w-full bg-transparent text-xs text-[#F5F5F2] placeholder:text-[#6D727D] focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={busy}
-                      className="shrink-0 rounded-lg border border-[#2E3038] bg-[#16171C] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-[#1E2027]"
+                      className="shrink-0 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-xs font-medium text-[#D4D6DC] hover:text-white"
                     >
                       {targetPrice ? "Update" : "Set"}
                     </button>
                   </form>
                 )}
                 {turn > 0 && targetPrice && (
-                  <div className="mt-3 flex items-center gap-1.5 font-mono-num text-[11px] text-[#E8FF47]">
-                    <Target className="h-3.5 w-3.5" /> Your Target: ₹{targetPrice.toLocaleString("en-IN")}
+                  <div className="mt-3 flex items-center gap-1.5 border-t border-[#1C1E24] pt-3 font-mono-num text-xs text-[#E8FF47]">
+                    <Target className="h-3.5 w-3.5" /> Walk-away target: ₹{targetPrice.toLocaleString("en-IN")}
                   </div>
                 )}
               </div>
             )}
 
-            {/* 02 Seller Passage Card with MengTo BorderBeam */}
+            {/* Seller Passage with MengTo BorderBeam */}
             {activeScenario && gameState && (
               <BorderBeam
                 size="pulse-inner"
                 colorVariant={moodTheme.beamVariant}
                 theme="dark"
-                strength={0.6}
+                strength={0.55}
                 duration={2.6}
                 borderRadius={16}
                 active={passageBeamActive}
@@ -821,25 +832,33 @@ export default function HomePage() {
               >
                 <div
                   aria-busy={busy}
-                  className="w-full rounded-2xl border border-[#222328] bg-[#131418]/90 p-5 backdrop-blur-md"
+                  className="w-full rounded-2xl border border-[#1C1E24] bg-[#12141A]/90 p-5 backdrop-blur-md"
                 >
-                  <div className="flex items-center justify-between font-mono-num text-[11px] font-semibold uppercase tracking-widest">
-                    <span className="text-zinc-400">{activeScenario.seller_name} says</span>
-                    <span style={{ color: moodTheme.accent }}>{moodTheme.label}</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold capitalize text-[#9BA0AA]">
+                      {activeScenario.seller_name} says
+                    </span>
+                    <span className="font-medium" style={{ color: moodTheme.accent }}>
+                      {moodTheme.label}
+                    </span>
                   </div>
 
                   {busy ? (
-                    <div className="mt-3 flex items-center gap-2.5 py-2 text-xs text-zinc-400">
+                    <div className="mt-3 flex items-center gap-2.5 py-2 text-xs text-[#9BA0AA]">
                       <ThinkingOrb state="solving" size={20} theme="dark" aria-hidden="true" />
-                      <span>Evaluating counter-offer…</span>
+                      <span>Evaluating counter-offer...</span>
                     </div>
                   ) : (
-                    <p className="mt-2.5 text-lg font-medium leading-relaxed text-zinc-50">
+                    <p className="mt-2.5 max-w-[65ch] text-[17px] font-medium leading-relaxed text-[#F5F5F2]">
                       {sellerLine}
                     </p>
                   )}
 
-                  <AudioPlayer src={audioUrl} accent={moodTheme.accent} onPlayingChange={setIsSpeaking} />
+                  <AudioPlayer
+                    src={audioUrl}
+                    accent={moodTheme.accent}
+                    onPlayingChange={setIsSpeaking}
+                  />
                   {audioWarning && (
                     <p className="mt-2 text-xs text-amber-300/90">Audio unavailable: {audioWarning}</p>
                   )}
@@ -848,20 +867,20 @@ export default function HomePage() {
             )}
 
             {history.length > 0 && audioUrl && !feedbackSentTurns[history.length] && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#222328] bg-[#131418]/90 px-3.5 py-2.5">
-                <span className="text-xs text-zinc-400">Did that voice sound convincing?</span>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#1C1E24] bg-[#12141A]/90 px-4 py-2.5">
+                <span className="text-xs text-[#9BA0AA]">Did that voice sound convincing?</span>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => sendFeedback(history.length, true)}
-                    className="flex items-center gap-1 rounded-lg border border-[#2E3038] bg-[#16171C] px-2.5 py-1 text-xs text-zinc-200 hover:border-emerald-400/40 hover:text-emerald-300"
+                    className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-xs text-[#D4D6DC] hover:border-emerald-400/40 hover:text-emerald-300"
                   >
                     <ThumbsUp className="h-3.5 w-3.5" /> Yes
                   </button>
                   <button
                     type="button"
                     onClick={() => sendFeedback(history.length, false)}
-                    className="flex items-center gap-1 rounded-lg border border-[#2E3038] bg-[#16171C] px-2.5 py-1 text-xs text-zinc-200 hover:border-red-400/40 hover:text-red-300"
+                    className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-xs text-[#D4D6DC] hover:border-red-400/40 hover:text-red-300"
                   >
                     <ThumbsDown className="h-3.5 w-3.5" /> No
                   </button>
@@ -899,9 +918,9 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* 03 Pinned Bottom Capsule Voice & Prompt Bar */}
+          {/* Pinned Voice & Counter-Offer Dock */}
           {gameState?.status === "playing" && (
-            <div className="relative z-10 border-t border-[#222328] bg-[#0B0C0E]/92 p-4 backdrop-blur-xl sm:px-6">
+            <div className="relative z-10 border-t border-[#1C1E24] bg-[#0D0E12]/95 p-4 backdrop-blur-xl sm:px-6">
               <div className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {starters.map((t) => (
@@ -913,9 +932,9 @@ export default function HomePage() {
                         setHeardText("");
                         setTypedText(t.text);
                       }}
-                      className="rounded-lg border border-[#2E3038] bg-[#131418] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/30 hover:text-white"
+                      className="rounded-full border border-[#272A33] bg-[#12141A] px-3 py-1 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
                     >
-                      + {t.label}
+                      {t.label}
                     </button>
                   ))}
                 </div>
@@ -923,7 +942,7 @@ export default function HomePage() {
                 {heardText && (
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
                     <span>
-                      <strong className="font-mono-num mr-1.5 uppercase text-emerald-300">Heard:</strong>
+                      <strong className="mr-1.5 text-emerald-300">Heard:</strong>
                       {heardText}
                     </span>
                     <button
@@ -951,76 +970,76 @@ export default function HomePage() {
                       e.preventDefault();
                       submitTurn();
                     }}
-                    className="flex w-full flex-col gap-2.5 rounded-2xl border border-[#2E3038] bg-[#131418] p-2.5"
+                    className="flex w-full items-center gap-2.5 rounded-2xl border border-[#272A33] bg-[#12141A] p-2"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={toggleRecording}
-                        disabled={busy && !recording}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
-                          recording
-                            ? "bg-red-500 text-white shadow-[0_0_20px_rgba(239,68,68,0.55)]"
-                            : "border border-[#2E3038] bg-[#1B1C22] text-zinc-100 hover:bg-[#24262E]"
-                        }`}
-                        aria-label={recording ? "Stop recording" : "Start voice recording"}
-                      >
-                        {recording ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
-                      </button>
-
+                    <button
+                      type="button"
+                      onClick={toggleRecording}
+                      disabled={busy && !recording}
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
+                        recording
+                          ? "bg-red-500 text-white"
+                          : "border border-[#272A33] bg-[#181A22] text-[#F5F5F2] hover:border-[#3A3F4C]"
+                      }`}
+                      aria-label={recording ? "Stop recording" : "Start voice recording"}
+                    >
                       {recording ? (
-                        <div className="flex flex-1 items-center gap-2.5 px-1">
-                          <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
-                          {/* Dot-matrix acoustic waveform (recent.design inspiration) */}
-                          <div className="flex flex-1 items-center gap-1.5">
-                            {Array.from({ length: 20 }).map((_, i) => {
-                              const activeDot = micLevel * 20 > i * 0.6;
-                              return (
-                                <span
-                                  key={i}
-                                  className="h-2 w-2 flex-1 rounded-full transition-all duration-75"
-                                  style={{
-                                    backgroundColor: activeDot ? "#E8FF47" : "#2E3038",
-                                    transform: activeDot
-                                      ? `scaleY(${1 + Math.min(2.2, micLevel * 2.4)})`
-                                      : "scaleY(1)",
-                                  }}
-                                />
-                              );
-                            })}
-                          </div>
-                          <span className="font-mono-num shrink-0 text-[11px] text-red-300">
-                            00:{String(recordSeconds).padStart(2, "0")} / 00:30
-                          </span>
-                        </div>
+                        <Square className="h-4 w-4 fill-current" />
                       ) : (
-                        <input
-                          type="text"
-                          maxLength={500}
-                          value={typedText}
-                          onChange={(e) => {
-                            if (heardText) setHeardText("");
-                            setTypedText(e.target.value);
-                          }}
-                          disabled={busy}
-                          placeholder="Speak with mic or type counter-offer (e.g. Another shop quoted 1800)"
-                          className="flex-1 bg-transparent px-1 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
-                        />
+                        <Mic className="h-4 w-4" />
                       )}
+                    </button>
 
-                      <button
-                        type="submit"
-                        disabled={busy || recording}
-                        aria-label="Send reply"
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#0B0C0E] transition hover:bg-zinc-200 disabled:opacity-40"
-                      >
-                        <ArrowUp className="h-4 w-4 stroke-[2.5]" />
-                      </button>
-                    </div>
+                    {recording ? (
+                      <div className="flex flex-1 items-center gap-2.5 px-1">
+                        <ThinkingOrb state="listening" size={20} theme="dark" aria-hidden="true" />
+                        <div className="flex flex-1 items-center gap-1.5">
+                          {Array.from({ length: 20 }).map((_, i) => {
+                            const activeDot = micLevel * 20 > i * 0.6;
+                            return (
+                              <span
+                                key={i}
+                                className="h-2 w-2 flex-1 rounded-full transition-all duration-75"
+                                style={{
+                                  backgroundColor: activeDot ? "#E8FF47" : "#272A33",
+                                  transform: activeDot
+                                    ? `scaleY(${1 + Math.min(2.2, micLevel * 2.4)})`
+                                    : "scaleY(1)",
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                        <span className="font-mono-num shrink-0 text-xs text-red-300">
+                          00:{String(recordSeconds).padStart(2, "0")} / 00:30
+                        </span>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={typedText}
+                        onChange={(e) => {
+                          if (heardText) setHeardText("");
+                          setTypedText(e.target.value);
+                        }}
+                        disabled={busy}
+                        placeholder="Speak or type counter-offer..."
+                        className="flex-1 bg-transparent px-1 text-sm text-[#F5F5F2] placeholder:text-[#6D727D] focus:outline-none"
+                      />
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={busy || recording}
+                      aria-label="Send reply"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F5F5F2] text-[#090A0D] transition hover:bg-white disabled:opacity-40"
+                    >
+                      <ArrowUp className="h-4 w-4 stroke-[2.5]" />
+                    </button>
                   </form>
                 </BorderBeam>
 
-                {/* Walk Away vs Decisive Neon-Lime Accept CTA (mesh3d.gallery + beautifului.dev #04) */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -1031,7 +1050,7 @@ export default function HomePage() {
                         directAction: "walk_away",
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#2E3038] bg-[#16171C] py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-red-400/40 hover:text-red-200 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[#272A33] bg-[#12141A] py-2.5 text-xs font-semibold text-[#D4D6DC] transition hover:border-red-400/40 hover:text-red-200 disabled:opacity-50"
                   >
                     <Footprints className="h-3.5 w-3.5" />
                     Walk Away
@@ -1045,7 +1064,7 @@ export default function HomePage() {
                         directAction: "accept",
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8FF47] py-2.5 text-xs font-bold text-[#0B0C0E] shadow-[0_6px_22px_rgba(232,255,71,0.22)] transition hover:brightness-95 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8FF47] py-2.5 text-xs font-bold text-[#090A0D] transition hover:brightness-95 disabled:opacity-50"
                   >
                     Accept ₹{price.toLocaleString("en-IN")}
                     <CornerDownLeft className="h-3.5 w-3.5" />
@@ -1056,8 +1075,8 @@ export default function HomePage() {
           )}
         </section>
 
-        {/* RIGHT RAIL */}
-        <div className="order-3 shrink-0 border-t border-[#222328] bg-[#0B0C0E]/90 lg:w-[340px] lg:border-l lg:border-t-0 xl:w-[400px]">
+        {/* Right Trajectory & Transcript Inspector */}
+        <div className="order-3 shrink-0 border-t border-[#1C1E24] bg-[#0D0E12] lg:w-[340px] lg:border-l lg:border-t-0 xl:w-[380px]">
           {activeScenario && (
             <NegotiationFeed
               scenario={activeScenario}
