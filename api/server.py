@@ -143,6 +143,7 @@ class TurnRequest(BaseModel):
     session_token: str | None = None
     direct_action: Literal["accept", "walk_away"] | None = None
     target_price: int | None = None
+    intervene_on_mistake: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -468,13 +469,8 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         raise HTTPException(status_code=400, detail="Game is already finished")
 
     max_games = int(os.getenv("MAX_GAMES_PER_DAY", "100"))
-    if not game_counted:
-        if _read_daily_count() >= max_games:
-            raise HTTPException(status_code=429, detail="Today's game limit is reached.")
-        _increment_daily_count()
-        with _SESSIONS_LOCK:
-            if session_id in _SESSIONS:
-                _SESSIONS[session_id]["game_counted"] = True
+    if not game_counted and _read_daily_count() >= max_games:
+        raise HTTPException(status_code=429, detail="Today's game limit is reached.")
 
     try:
         if req.direct_action == "accept":
@@ -498,6 +494,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             if result["uncertain"]:
                 return {
                     "uncertain": True,
+                    "intervened": False,
                     "message": "Please repeat: that was not clear.",
                     "state": state,
                 }
@@ -506,6 +503,56 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             move["politeness"] = result["politeness"]
 
         next_state = apply_move(scenario, state, move)
+        live_coach = coach_mistake(
+            scenario,
+            state,
+            next_state,
+            move,
+            player_text=player_text,
+            intervening=req.intervene_on_mistake,
+        )
+
+        # Mid-conversation Coach intervention pauses before the seller hears the mistake
+        # or spends LLM/TTS turn credits; state, patience, turn, and history stay intact.
+        if req.intervene_on_mistake and live_coach is not None:
+            coach_audio_url, _ = _safe_speak(
+                live_coach["spoken_text"],
+                "friendly",
+                coach_speaker_for(scenario),
+                req.mock,
+                language_code="en-IN",
+                allow_pro_speaker=False,
+            )
+            with _SESSIONS_LOCK:
+                session = _SESSIONS[session_id]
+                history_copy = list(session["history"])
+                current_token = _sign_session(session)
+            return {
+                "uncertain": False,
+                "intervened": True,
+                "session_token": current_token,
+                "state": state,
+                "seller_line": opening,
+                "audio_url": None,
+                "audio_warning": None,
+                "coach": {
+                    **live_coach,
+                    "intervened": True,
+                    "patience_at_risk": max(0, int(state["patience"]) - int(next_state["patience"])),
+                    "would_end_game": next_state["status"] == "no_deal",
+                },
+                "coach_audio_url": coach_audio_url,
+                "move": move,
+                "history": history_copy,
+                "report_card": None,
+            }
+
+        if not game_counted:
+            _increment_daily_count()
+            with _SESSIONS_LOCK:
+                if session_id in _SESSIONS:
+                    _SESSIONS[session_id]["game_counted"] = True
+
         line = write_line(scenario, next_state, mock=req.mock, player_said=player_text, move=move)
         audio_url, audio_warning = _safe_speak(
             line,
@@ -514,7 +561,6 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             req.mock,
             language_code=scenario.get("language_code", "hi-IN"),
         )
-        live_coach = coach_mistake(scenario, state, next_state, move, player_text=player_text)
         coach_audio_url = None
         if live_coach is not None and next_state["status"] == "playing":
             coach_audio_url, _ = _safe_speak(
@@ -559,6 +605,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
 
         return {
             "uncertain": False,
+            "intervened": False,
             "session_token": next_token,
             "state": next_state,
             "seller_line": line,

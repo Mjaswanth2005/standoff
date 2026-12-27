@@ -497,3 +497,68 @@ def test_api_turn_returns_voice_coach_on_mistake(tmp_path, monkeypatch):
     )
     assert t2.status_code == 200
     assert t2.json()["coach"] is None
+
+
+def test_coach_intervention_pauses_turn_and_allows_bypass(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    api_client = TestClient(app)
+    start = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    sid = start["session_id"]
+    token = start["session_token"]
+
+    # Rude move with intervene_on_mistake=True -> intercepted before reaching seller
+    intervened = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={
+            "player_text": "you are stupid 2000",
+            "mock": True,
+            "session_token": token,
+            "intervene_on_mistake": True,
+        },
+    )
+    assert intervened.status_code == 200
+    idata = intervened.json()
+    assert idata["intervened"] is True
+    assert idata["state"]["turn"] == 0
+    assert idata["state"]["patience"] == 100
+    assert idata["state"]["price"] == 2400
+    assert idata["history"] == []
+    assert idata["coach"]["mistake_type"] == "rude"
+    assert idata["coach"]["patience_at_risk"] == 30
+    assert "Hold on!" in idata["coach"]["spoken_text"]
+
+    # Player revises using a concrete reason -> advances cleanly from turn 0 -> 1 with full patience
+    revised = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={
+            "player_text": "budget is tight, 2000 please",
+            "mock": True,
+            "session_token": idata["session_token"],
+            "intervene_on_mistake": True,
+        },
+    )
+    assert revised.status_code == 200
+    rdata = revised.json()
+    assert rdata["intervened"] is False
+    assert rdata["state"]["turn"] == 1
+    assert rdata["state"]["patience"] == 100
+    assert rdata["coach"] is None
+
+    # Player can also bypass coach intentionally (`intervene_on_mistake=False`)
+    bypass = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={
+            "player_text": "still tight budget 1900",
+            "mock": True,
+            "session_token": rdata["session_token"],
+            "intervene_on_mistake": False,
+        },
+    )
+    assert bypass.status_code == 200
+    bdata = bypass.json()
+    assert bdata["intervened"] is False
+    assert bdata["state"]["turn"] == 2
+    assert bdata["state"]["patience"] == 90
+    assert bdata["coach"]["mistake_type"] == "repeated_reason"

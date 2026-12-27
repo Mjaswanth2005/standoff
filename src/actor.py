@@ -315,6 +315,7 @@ def coach_mistake(
     next_state: Mapping,
     move: Mapping,
     player_text: str = "",
+    intervening: bool = False,
 ) -> dict | None:
     """Return immediate coaching feedback when a move hurts leverage; never reads secret limit."""
     if move.get("accept"):
@@ -329,7 +330,15 @@ def coach_mistake(
     is_earn_more = scenario.get("direction") == "earn_more"
     step = int(scenario.get("step", 100))
     cur_price = int(next_state.get("price", scenario.get("opening_price", 1000)))
-    next_anchor = cur_price + step if is_earn_more else max(step, cur_price - step)
+    base_price = int(prev_state.get("price", cur_price)) if intervening else cur_price
+    if is_earn_more:
+        next_anchor = min(int(round((base_price * 1.25) / step) * step), base_price + step * 3)
+        next_anchor = max(base_price + step, next_anchor)
+    else:
+        floor_price = max(step, int(round((base_price * 0.78) / step) * step))
+        next_anchor = max(floor_price, base_price - step * 3)
+        if next_anchor >= base_price:
+            next_anchor = max(step, base_price - step)
 
     mistake_type: str | None = None
     title = ""
@@ -392,7 +401,11 @@ def coach_mistake(
         else:
             say_instead = f"If I add more with {item}, could we close at ₹{next_anchor:,}?"
 
-    spoken_text = f"{why_weak} Next time try: {say_instead}"
+    spoken_text = (
+        f"Hold on! {why_weak} Try saying: {say_instead}"
+        if intervening
+        else f"{why_weak} Next time try: {say_instead}"
+    )
     return {
         "turn": int(next_state.get("turn", 0)),
         "mistake_type": mistake_type,

@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Share2,
+  ShieldAlert,
   Square,
   Target,
   ThumbsDown,
@@ -89,10 +90,15 @@ export default function HomePage() {
   const [uncertainMsg, setUncertainMsg] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [coachVoiceEnabled, setCoachVoiceEnabled] = useState(true);
+  const [coachInterveneEnabled, setCoachInterveneEnabled] = useState(true);
   const [liveCoach, setLiveCoach] = useState<LiveCoachFeedback | null>(null);
   const [liveCoachAudioUrl, setLiveCoachAudioUrl] = useState<string | null>(null);
   const [sellerAudioDone, setSellerAudioDone] = useState(true);
   const [coachSynthSpeaking, setCoachSynthSpeaking] = useState(false);
+  const [pendingDraftText, setPendingDraftText] = useState<string | null>(null);
+  const [pendingDirectAction, setPendingDirectAction] = useState<"accept" | "walk_away" | null>(
+    null
+  );
 
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -163,6 +169,8 @@ export default function HomePage() {
       setReportCard(null);
       setLiveCoach(null);
       setLiveCoachAudioUrl(null);
+      setPendingDraftText(null);
+      setPendingDirectAction(null);
       setSellerAudioDone(true);
       setFeedbackSentTurns({});
       try {
@@ -342,6 +350,7 @@ export default function HomePage() {
   const submitTurn = async (options?: {
     textOverride?: string;
     directAction?: "accept" | "walk_away";
+    bypassCoach?: boolean;
   }) => {
     if (!sessionId) return;
     const directAction = options?.directAction;
@@ -373,6 +382,7 @@ export default function HomePage() {
           session_token: sessionToken,
           direct_action: directAction ?? null,
           target_price: currentTurn === 0 ? effectiveTarget : null,
+          intervene_on_mistake: coachInterveneEnabled && !options?.bypassCoach,
         }),
       });
       const data = await res.json();
@@ -382,6 +392,18 @@ export default function HomePage() {
         return;
       }
       if (data.session_token) setSessionToken(data.session_token);
+      if (data.intervened) {
+        setSellerAudioDone(true);
+        setLiveCoach(data.coach || null);
+        setLiveCoachAudioUrl(data.coach_audio_url || null);
+        setPendingDraftText(text);
+        setPendingDirectAction(directAction ?? null);
+        if (!directAction) setTypedText(text);
+        setHeardText("");
+        return;
+      }
+      setPendingDraftText(null);
+      setPendingDirectAction(null);
       setGameState(data.state);
       setSellerLine(data.seller_line);
       setAudioUrl(data.audio_url);
@@ -561,6 +583,20 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCoachInterveneEnabled((v) => !v)}
+              aria-pressed={coachInterveneEnabled}
+              title="Pause and warn before risky mistakes reach the seller"
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                coachInterveneEnabled
+                  ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                  : "border-[#272A33] bg-[#12141A] text-[#9BA0AA] hover:text-white"
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Coach Intervene</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -953,17 +989,41 @@ export default function HomePage() {
             {liveCoach && gameState?.status === "playing" && (
               <div
                 role="region"
-                aria-label="Live voice coach feedback"
-                className="rounded-2xl border border-sky-400/35 bg-[#12141A]/95 p-4 text-xs backdrop-blur-md"
+                aria-label={
+                  liveCoach.intervened ? "Coach intervention" : "Live voice coach feedback"
+                }
+                className={`rounded-2xl border p-4 text-xs backdrop-blur-md ${
+                  liveCoach.intervened
+                    ? "border-amber-400/45 bg-[#181611]/95"
+                    : "border-sky-400/35 bg-[#12141A]/95"
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-semibold text-sky-300">
-                    <MessageSquareQuote className="h-4 w-4 shrink-0" />
+                  <div
+                    className={`flex items-center gap-2 font-semibold ${
+                      liveCoach.intervened ? "text-amber-300" : "text-sky-300"
+                    }`}
+                  >
+                    {liveCoach.intervened ? (
+                      <ShieldAlert className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <MessageSquareQuote className="h-4 w-4 shrink-0" />
+                    )}
                     <span>
-                      Coach · Turn {liveCoach.turn}: {liveCoach.title}
+                      {liveCoach.intervened
+                        ? `Coach stepped in · ${liveCoach.title}`
+                        : `Coach · Turn ${liveCoach.turn}: ${liveCoach.title}`}
                     </span>
+                    {liveCoach.intervened &&
+                      ((liveCoach.patience_at_risk ?? 0) > 0 || liveCoach.would_end_game) && (
+                        <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                          {liveCoach.would_end_game
+                            ? "Deal exit prevented"
+                            : `-${liveCoach.patience_at_risk} patience avoided`}
+                        </span>
+                      )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {!liveCoachAudioUrl && (
                       <button
                         type="button"
@@ -972,7 +1032,7 @@ export default function HomePage() {
                             ? stopCoachSpeech()
                             : speakWithSynth(liveCoach.spoken_text)
                         }
-                        className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-[#090A0D] px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/15"
+                        className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:border-sky-400/40"
                       >
                         {coachSynthSpeaking ? (
                           <VolumeX className="h-3 w-3" />
@@ -985,16 +1045,45 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={() => {
+                        stopCoachSpeech();
                         setHeardText("");
                         setTypedText(liveCoach.say_instead);
+                        if (liveCoach.intervened) {
+                          setLiveCoach(null);
+                          setLiveCoachAudioUrl(null);
+                          setPendingDraftText(null);
+                          setPendingDirectAction(null);
+                        }
                       }}
-                      className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
                     >
-                      Use phrasing
+                      {liveCoach.intervened ? "Use Suggestion" : "Use phrasing"}
                     </button>
+                    {liveCoach.intervened && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          submitTurn({
+                            textOverride: pendingDraftText ?? undefined,
+                            directAction: pendingDirectAction ?? undefined,
+                            bypassCoach: true,
+                          })
+                        }
+                        className="rounded-lg border border-amber-400/40 bg-[#090A0D] px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/15 disabled:opacity-50"
+                      >
+                        Send Anyway
+                      </button>
+                    )}
                   </div>
                 </div>
-                <p className="mt-2 leading-relaxed text-[#D4D6DC]">{liveCoach.why_weak}</p>
+                {liveCoach.intervened && pendingDraftText && (
+                  <p className="mt-2 text-[#9BA0AA]">
+                    Paused before seller heard:{" "}
+                    <span className="italic text-[#D4D6DC]">&ldquo;{pendingDraftText}&rdquo;</span>
+                  </p>
+                )}
+                <p className="mt-1.5 leading-relaxed text-[#D4D6DC]">{liveCoach.why_weak}</p>
                 <p className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-emerald-100">
                   <strong className="mr-1.5 text-emerald-300">Try saying:</strong>
                   {liveCoach.say_instead}
@@ -1002,7 +1091,7 @@ export default function HomePage() {
                 {liveCoachAudioUrl && (
                   <AudioPlayer
                     src={liveCoachAudioUrl}
-                    accent="#38BDF8"
+                    accent={liveCoach.intervened ? "#F59E0B" : "#38BDF8"}
                     autoPlay={coachVoiceEnabled && sellerAudioDone}
                   />
                 )}

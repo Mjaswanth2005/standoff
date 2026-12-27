@@ -81,6 +81,9 @@ export interface LiveCoachFeedback {
   say_instead: string;
   spoken_text: string;
   player_text?: string;
+  intervened?: boolean;
+  patience_at_risk?: number;
+  would_end_game?: boolean;
 }
 
 export interface TakeawayCard {
