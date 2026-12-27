@@ -134,3 +134,21 @@ def test_counter_offer_with_accept_flag_does_not_deal_at_full_price():
     earn_state = apply_move(EARN, earn_state, {"accept": True, "offer": 28000})
     assert earn_state["status"] == "playing"
     assert earn_state["price"] == 26000
+
+
+def test_repeating_or_worse_number_never_closes_or_raises_the_price():
+    state = create_state(SCENARIO)
+    opening = state["price"]
+    complained = apply_move(SCENARIO, state, {"offer": opening})
+    assert complained["status"] == "playing" and complained["price"] == opening
+
+    lowered = apply_move(SCENARIO, state, {"reason": "budget", "offer": 2000})
+    again = apply_move(SCENARIO, lowered, {"offer": opening})
+    assert again["status"] == "playing" and again["price"] == lowered["price"]
+
+    accepted = apply_move(SCENARIO, lowered, {"accept": True, "offer": opening})
+    assert accepted["status"] == "deal" and accepted["price"] == lowered["price"]
+
+    earn = create_state(EARN)
+    earn_again = apply_move(EARN, earn, {"offer": earn["price"]})
+    assert earn_again["status"] == "playing"

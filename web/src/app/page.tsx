@@ -304,6 +304,13 @@ export default function HomePage() {
       setErrorMsg("Record your voice or type an offer first.");
       return;
     }
+    const currentTurn = gameState?.turn ?? 0;
+    const pendingTarget = Number(targetInput);
+    const effectiveTarget =
+      currentTurn === 0 && !targetPrice && pendingTarget > 0 ? pendingTarget : targetPrice;
+    if (currentTurn === 0 && !targetPrice && pendingTarget > 0) {
+      setTargetPrice(pendingTarget);
+    }
     setBusy(true);
     setErrorMsg(null);
     setUncertainMsg(null);
@@ -316,6 +323,7 @@ export default function HomePage() {
           mock,
           session_token: sessionToken,
           direct_action: directAction ?? null,
+          target_price: currentTurn === 0 ? effectiveTarget : null,
         }),
       });
       const data = await res.json();
@@ -620,7 +628,9 @@ export default function HomePage() {
                 setCustomConfig(null);
                 setFriendChallenge(null);
                 setSelectedId(nextId);
-                startRound({ scenarioId: nextId, target: targetPrice, useMock: mock });
+                setTargetPrice(null);
+                setTargetInput("");
+                startRound({ scenarioId: nextId, target: null, useMock: mock });
               }}
               className="select-clean w-full appearance-none rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-2 pr-8 text-sm font-medium text-[#F5F5F2] focus:outline-none"
             >
@@ -658,7 +668,9 @@ export default function HomePage() {
               setCustomConfig(null);
               setFriendChallenge(null);
               setSelectedId(id);
-              startRound({ scenarioId: id, target: targetPrice, useMock: mock });
+              setTargetPrice(null);
+              setTargetInput("");
+              startRound({ scenarioId: id, target: null, useMock: mock });
             }}
             onOpenCreate={() => setCreateOpen(true)}
           />
@@ -737,7 +749,7 @@ export default function HomePage() {
                 {/* Open Price & Patience Strip separated by hairline */}
                 <div className="mt-5 grid grid-cols-1 gap-4 border-t border-[#1C1E24] pt-4 sm:grid-cols-2 sm:items-end">
                   <div>
-                    <div className="text-xs text-[#9BA0AA]">Current counter-offer</div>
+                    <div className="text-xs text-[#9BA0AA]">Their current price</div>
                     <div className="mt-1 flex items-baseline gap-3">
                       <span className="font-display font-mono-num text-3xl font-bold text-[#F5F5F2] sm:text-4xl">
                         ₹{price.toLocaleString("en-IN")}
@@ -781,14 +793,7 @@ export default function HomePage() {
                     onSubmit={(e) => {
                       e.preventDefault();
                       const parsed = Number(targetInput);
-                      const nextTarget = parsed > 0 ? parsed : null;
-                      setTargetPrice(nextTarget);
-                      startRound({
-                        scenarioId: selectedId,
-                        custom: customConfig,
-                        target: nextTarget,
-                        useMock: mock,
-                      });
+                      setTargetPrice(parsed > 0 ? parsed : null);
                     }}
                     className="mt-4 flex items-center gap-2 border-t border-[#1C1E24] pt-3 text-xs"
                   >
@@ -798,6 +803,10 @@ export default function HomePage() {
                       min={1}
                       value={targetInput}
                       onChange={(e) => setTargetInput(e.target.value)}
+                      onBlur={() => {
+                        const parsed = Number(targetInput);
+                        setTargetPrice(parsed > 0 ? parsed : null);
+                      }}
                       placeholder="Target ₹ (optional)"
                       className="font-mono-num w-full bg-transparent text-xs text-[#F5F5F2] placeholder:text-[#6D727D] focus:outline-none"
                     />

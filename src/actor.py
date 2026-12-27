@@ -50,7 +50,7 @@ def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str
     gender = _seller_gender(scenario)
     status = (state or {}).get("status", "playing")
     lang = scenario.get("language_code", "hi-IN")
-    if lang == "en-IN":
+    if lang != "hi-IN":
         if scenario.get("direction") == "earn_more":
             if status == "deal":
                 return f"Great, we can lock the offer at ₹{price}."
@@ -87,8 +87,13 @@ _NON_PRICE_UNITS = (
 def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | None:
     lowered = text.lower().replace(",", "")
 
-    if "dedh hazaar" in lowered or "dedh hajar" in lowered or "dedh" in lowered:
-        return 1500
+    if re.search(r"(?:\bdedh|डेढ़)\s*(?:sau\b|सौ)", lowered):
+        return 150
+    if re.search(r"(?:\bdedh|डेढ़)\s*(?:lakh\b|लाख)", lowered):
+        return 150000
+    if re.search(r"(?:\bdedh\b|डेढ़)", lowered):
+        bare = not re.search(r"hazaar|hajar|thousand|हज़ार|हजार", lowered)
+        return 150 if bare and 0 < current_price < 500 else 1500
     if "saath hazaar" in lowered or "saath hajar" in lowered:
         return 60000
 
@@ -295,7 +300,11 @@ def write_line(
     })
     line = response.choices[0].message.content.strip()
     numbers = re.findall(r"\d+", line.replace(",", ""))
-    if not numbers or any(int(number) != price for number in numbers):
+    # Numbers that belong to the item's own name ("MacBook Air M2") are not prices.
+    name = f"{scenario.get('item', '')} {scenario.get('title', '')}".replace(",", "")
+    named = {int(number) for number in re.findall(r"\d+", name)}
+    values = {int(number) for number in numbers}
+    if price not in values or values - named - {price}:
         return _fallback_line(scenario, price, state)
     return line
 
@@ -330,7 +339,11 @@ def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
         elif move.get("walk_away") and item.get("state", {}).get("status") == "no_deal":
             score = 60
             why = "Walking away a second time (or at low patience) ends the negotiation without a deal."
-        elif not reason and move.get("offer") is not None and not move.get("accept"):
+        elif (
+            not reason
+            and item.get("state", {}).get("offer", move.get("offer")) is not None
+            and not move.get("accept")
+        ):
             score = 40
             why = "An offer without a clear reason moves the price only 15% and costs patience."
         elif idx == len(history) - 1 and item.get("state", {}).get("status") == "no_deal":
@@ -344,6 +357,8 @@ def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
             best_idx = idx
             best_reason = why
 
+    if best_score == 0:
+        best_reason = "No clear mistake in this round. To push further, name a number along with your reason."
     return best_idx + 1, history[best_idx], best_reason
 
 
@@ -355,16 +370,22 @@ def build_takeaway_card(scenario: dict, state: dict, target_price: int | None = 
 
     if is_earn_more:
         opening_anchor = opening + step * 4
-        walk_away = int(target_price) if target_price else opening + step * 2
+        walk_away = int(target_price) if target_price else max(int(state.get("price", opening)), opening + step * 2)
+        opening_anchor = max(opening_anchor, walk_away + step)
         reasons = [
             f"Benchmark competing compensation for {item} before quoting.",
             "Highlight measurable extra scope or skills you bring from day one.",
         ]
     else:
         opening_anchor = max(step, int(round((opening * 0.78) / step) * step))
-        walk_away = int(target_price) if target_price else max(step, int(state.get("price", opening)))
+        walk_away = (
+            int(target_price)
+            if target_price
+            else max(step, min(int(state.get("price", opening)), opening - step * 2))
+        )
+        opening_anchor = max(step, min(opening_anchor, walk_away - step))
         reasons = [
-            f"Cite a comparable local/online quote for {item} (competitor).",
+            f"Cite a comparable local/online quote for {item}.",
             "Pair a firm budget cap with immediate payment or repeat business.",
         ]
     return {
@@ -393,6 +414,12 @@ def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = F
         int(scenario["opening_price"]) + int(scenario.get("step", 100)) * 2
         if is_earn_more
         else max(int(scenario.get("step", 100)), int(scenario["opening_price"]) - int(scenario.get("step", 100)) * 3)
+    )
+    # Never suggest a worse price than the player already reached.
+    step = int(scenario.get("step", 100))
+    reached = int(state.get("price", sample_anchor))
+    sample_anchor = (
+        max(sample_anchor, reached + step) if is_earn_more else max(step, min(sample_anchor, reached - step))
     )
     fallback_suggestion = (
         f"Based on market rates for {scenario['item']} and the value I bring, ₹{sample_anchor:,} feels fair. Can we work toward that?"

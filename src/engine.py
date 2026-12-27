@@ -174,6 +174,12 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
     reason = move.get("reason")
     is_pay_less = direction == "pay_less"
 
+    # A number that repeats the current price, or is worse for the player, is not an
+    # offer ("2400 is too much"). Only an explicit accept can close at that price.
+    if offer is not None and not move.get("accept"):
+        if int(offer) >= price if is_pay_less else int(offer) <= price:
+            offer = None
+
     next_state["turn"] = int(next_state["turn"]) + 1
     next_state["offer"] = offer
 
@@ -200,18 +206,10 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
             next_state["status"] = "no_deal"
             return next_state
     else:
-        accepted_offer = offer is not None and (
-            int(offer) >= price if is_pay_less else int(offer) <= price
-        )
         extreme_offer = offer is not None and (
             int(offer) < limit * 0.70 if is_pay_less else int(offer) > limit * 1.30
         )
-        if accepted_offer:
-            next_state["status"] = "deal"
-            next_state["mood"] = "pleased"
-            next_state["price"] = bounded_price(scenario, int(offer))
-            return next_state
-        elif extreme_offer:
+        if extreme_offer:
             next_state["patience"] = max(0, int(next_state["patience"]) - 25)
             next_state["mood"] = "annoyed"
         elif reason not in (None, "none") and reason not in next_state["used_reasons"]:
@@ -293,7 +291,7 @@ def terminal_game(scenario: Mapping, random_seed: int | None = None) -> dict:
     history = []
     while state["status"] == "playing":
         offer = state["price"]
-        state = apply_move(scenario, state, {"offer": offer})
+        state = apply_move(scenario, state, {"accept": True, "offer": offer})
         history.append(deepcopy(state))
     state["history"] = history
     return state

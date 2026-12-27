@@ -369,3 +369,51 @@ def test_custom_scenario_target_coach_and_takeaway(tmp_path, monkeypatch):
     assert report["takeaway"]["walk_away_price"] == 50000
     assert len(report["takeaway"]["reasons"]) == 2
     assert report["target_eval"]["target_price"] == 50000
+
+
+def test_dedh_sau_and_dedh_hazaar():
+    assert actor.extract_offer("dedh sau ज़्यादा है", 180, use_api=False) == 150
+    assert actor.extract_offer("डेढ़ सौ", 180, use_api=False) == 150
+    assert actor.extract_offer("डेढ़ हज़ार", 2400, use_api=False) == 1500
+    assert actor.extract_offer("dedh", 2400, use_api=False) == 1500
+    assert actor.extract_offer("dedh", 180, use_api=False) == 150
+
+
+def test_write_line_keeps_reply_that_names_a_model_number(monkeypatch):
+    reply = "MacBook Air M2 के लिए 60000 लगेगा।"
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply))])
+    monkeypatch.setattr(actor, "get_client", lambda: SimpleNamespace(chat=SimpleNamespace(completions_v2=None)))
+    monkeypatch.setattr(actor, "retry_api", lambda *args, **kwargs: response)
+    monkeypatch.setattr(actor, "ensure_credit_limit", lambda credits: None)
+    monkeypatch.setattr(actor, "log_cost", lambda row: None)
+    scenario = {"item": "MacBook Air M2", "direction": "pay_less", "speaker": "shubh_hi_customer"}
+    assert actor.write_line(scenario, {"price": 60000, "mood": "stubborn"}) == reply
+
+
+def test_coach_and_takeaway_after_a_good_round():
+    scenario = load_scenarios()["scooter"]
+    history = [{"player_text": "Budget is tight, 1900", "move": {"reason": "budget", "offer": 1900},
+                "state": {"status": "deal", "price": 1900, "patience": 100, "offer": 1900}}]
+    state = {"status": "deal", "price": 1900}
+    coach = actor.coach_round(scenario, state, history, mock=True)
+    assert "No clear mistake" in coach["why_weak"]
+    assert "1,800" in coach["say_instead"]
+    card = actor.build_takeaway_card(scenario, {"status": "deal", "price": 2400})
+    assert card["walk_away_price"] == 2200
+    assert card["opening_offer"] < card["walk_away_price"]
+    assert "(competitor)" not in card["reasons"][0]
+
+
+def test_target_price_can_be_supplied_on_first_turn(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    api_client = TestClient(app)
+    start = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    t1 = api_client.post(
+        f"/api/game/{start['session_id']}/turn",
+        json={"direct_action": "accept", "mock": True, "session_token": start["session_token"], "target_price": 2000},
+    )
+    assert t1.status_code == 200
+    report = t1.json()["report_card"]
+    assert report["target_eval"]["target_price"] == 2000

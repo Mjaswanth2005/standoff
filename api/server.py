@@ -138,6 +138,7 @@ class TurnRequest(BaseModel):
     mock: bool = False
     session_token: str | None = None
     direct_action: Literal["accept", "walk_away"] | None = None
+    target_price: int | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -433,6 +434,8 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         state = dict(session["state"])
         opening = session["opening"]
         game_counted = session["game_counted"]
+        if state["turn"] == 0 and req.target_price is not None and req.target_price > 0:
+            session["target_price"] = int(req.target_price)
         target_price = session.get("target_price")
 
     if state["status"] != "playing":
@@ -498,15 +501,22 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             session["state"] = next_state
             session["opening"] = line
             history_copy = list(session["history"])
-            report_card = None
-            if next_state["status"] != "playing":
+
+        # The coach calls 105B, so build the report without holding the shared lock.
+        report_card = None
+        if next_state["status"] != "playing":
+            try:
                 report_card = _build_report(
-                    scenario,
-                    next_state,
-                    history_copy,
-                    mock=req.mock,
-                    target_price=target_price,
+                    scenario, next_state, history_copy, mock=req.mock, target_price=target_price
                 )
+            except CreditLimitError:
+                # The turn is already played; fall back to the built-in coach text.
+                report_card = _build_report(
+                    scenario, next_state, history_copy, mock=True, target_price=target_price
+                )
+
+        with _SESSIONS_LOCK:
+            if report_card is not None:
                 session["report_card"] = report_card
             next_token = _sign_session(session)
 
