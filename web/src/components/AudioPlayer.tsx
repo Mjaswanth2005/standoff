@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, Volume2 } from "lucide-react";
+import { VoiceLoader } from "@/components/VoiceLoader";
 
 export function AudioPlayer({
   src,
@@ -87,18 +88,7 @@ export function AudioPlayer({
           <Play className="h-3.5 w-3.5 fill-current pl-0.5" />
         )}
       </button>
-      <div className="flex flex-1 items-center gap-1 overflow-hidden">
-        {Array.from({ length: 24 }).map((_, idx) => (
-          <span
-            key={idx}
-            className="w-1 flex-1 rounded-full transition-all duration-150"
-            style={{
-              height: playing ? `${6 + ((idx * 7) % 14)}px` : "4px",
-              backgroundColor: playing ? accent : "#272A33",
-            }}
-          />
-        ))}
-      </div>
+      <VoiceLoader active={playing} accent={accent} bars={24} showMatrix={false} />
       <span className="font-mono-num flex items-center gap-1.5 text-xs text-[#9BA0AA]">
         <Volume2 className="h-3.5 w-3.5" />
         {playing ? "Speaking" : blocked ? "Play audio" : "Ready"}

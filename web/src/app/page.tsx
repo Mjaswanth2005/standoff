@@ -31,7 +31,7 @@ import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
 import { NegotiationFeed } from "@/components/NegotiationFeed";
 import { ReportCard } from "@/components/ReportCard";
 import { ScenarioSidebar } from "@/components/ScenarioSidebar";
-import { VoiceWaveform } from "@/components/VoiceWaveform";
+import { VoiceLoader } from "@/components/VoiceLoader";
 import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
 import type {
   CustomScenarioConfig,
@@ -1136,17 +1136,16 @@ export default function HomePage() {
 
                     {recording ? (
                       <div className="flex flex-1 items-center gap-3 px-1">
-                        <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-[#D4D6DC]">
-                          <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-                          Listening
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <VoiceWaveform
-                            level={micLevel}
-                            getSpectrum={recorderRef.current?.getSpectrum}
-                          />
-                        </div>
-                        <span className="font-mono-num shrink-0 text-xs text-[#9BA0AA]">
+                        <VoiceLoader
+                          active
+                          level={micLevel}
+                          accent="#F5F5F2"
+                          bars={28}
+                          showMatrix
+                          label="Listening"
+                        />
+                        <span className="font-mono-num flex shrink-0 items-center gap-1.5 text-xs text-[#D4D6DC]">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" />
                           00:{String(recordSeconds).padStart(2, "0")} / 00:30
                         </span>
                       </div>
