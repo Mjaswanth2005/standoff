@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from api.server import app
 from src import actor, client, ears, play_cli, referee, voice
-from src.engine import create_custom_scenario, load_scenarios, target_score
+from src.engine import apply_move, create_custom_scenario, create_state, load_scenarios, target_score
 
 
 def test_extract_offer_respects_context_and_hindi_words():
@@ -417,3 +417,83 @@ def test_target_price_can_be_supplied_on_first_turn(tmp_path, monkeypatch):
     assert t1.status_code == 200
     report = t1.json()["report_card"]
     assert report["target_eval"]["target_price"] == 2000
+
+
+def test_coach_mistake_triggers_only_on_mistakes_and_hides_limit():
+    scenario = load_scenarios()["scooter"]
+    s0 = create_state(scenario)
+
+    # Good move (fresh reason + offer): silent coach
+    s1 = apply_move(scenario, s0, {"reason": "budget", "offer": 2000})
+    assert actor.coach_mistake(scenario, s0, s1, {"reason": "budget", "offer": 2000}, "budget is 2000") is None
+
+    # Repeated reason: coach warns & suggests unused reason without leaking secret limit (1700)
+    s2 = apply_move(scenario, s1, {"reason": "budget", "offer": 1900})
+    c_rep = actor.coach_mistake(scenario, s1, s2, {"reason": "budget", "offer": 1900}, "still budget 1900")
+    assert c_rep is not None
+    assert c_rep["mistake_type"] == "repeated_reason"
+    assert str(scenario["limit"]) not in c_rep["spoken_text"]
+    assert "budget" not in c_rep["say_instead"].lower()
+
+    # Rude move
+    s_rude = apply_move(scenario, s0, {"rude": True})
+    c_rude = actor.coach_mistake(scenario, s0, s_rude, {"rude": True}, "you are stupid")
+    assert c_rude is not None and c_rude["mistake_type"] == "rude"
+
+    # Extreme lowball move
+    s_ext = apply_move(scenario, s0, {"offer": 100})
+    c_ext = actor.coach_mistake(scenario, s0, s_ext, {"offer": 100}, "100")
+    assert c_ext is not None and c_ext["mistake_type"] == "extreme_offer"
+
+
+def test_coach_speaker_contrasts_and_respects_allow_pro_override(monkeypatch, tmp_path):
+    from src import voice
+
+    monkeypatch.setenv("BULBUL_PRO_SPEAKER", "shubh_hi_customer")
+    monkeypatch.setattr(voice, "ensure_credit_limit", lambda credits: None)
+    monkeypatch.setattr(voice, "log_cost", lambda row: None)
+    seen = {}
+
+    def fake_retry(call, **kwargs):
+        seen["speaker"] = kwargs["speaker"]
+        return SimpleNamespace(audios=[base64.b64encode(b"mp3").decode("ascii")])
+
+    monkeypatch.setattr(voice, "retry_api", fake_retry)
+    monkeypatch.setattr(voice, "get_client", lambda: SimpleNamespace(text_to_speech=SimpleNamespace(convert=lambda **kw: None)))
+    monkeypatch.setattr(voice, "speech_cache_path", lambda *args: tmp_path / "coach.mp3")
+
+    assert voice.coach_speaker_for({"speaker": "shubh_hi_customer", "seller_gender": "male"}) == "ishita_en_customer"
+    assert voice.coach_speaker_for({"speaker": "ishita_en_customer", "seller_gender": "female"}) == "dev_en_conversational"
+
+    out = voice.speak("Try a concrete reason.", "friendly", "ishita_en_customer", language_code="en-IN", allow_pro_speaker=False)
+    assert out.exists()
+    assert seen["speaker"] == "ishita_en_customer"
+
+
+def test_api_turn_returns_voice_coach_on_mistake(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    api_client = TestClient(app)
+    start = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    sid = start["session_id"]
+    token = start["session_token"]
+
+    # Turn 1 with bare offer (no reason) -> triggers mistake coach
+    t1 = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"player_text": "2000", "mock": True, "session_token": token},
+    )
+    assert t1.status_code == 200
+    d1 = t1.json()
+    assert d1["coach"] is not None
+    assert d1["coach"]["mistake_type"] == "no_reason"
+    assert "Try" in d1["coach"]["spoken_text"] or "Next time try" in d1["coach"]["spoken_text"]
+
+    # Turn 2 with fresh reason + offer -> coach stays silent
+    t2 = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"player_text": "competitor shop quoted 1900", "mock": True, "session_token": d1["session_token"]},
+    )
+    assert t2.status_code == 200
+    assert t2.json()["coach"] is None

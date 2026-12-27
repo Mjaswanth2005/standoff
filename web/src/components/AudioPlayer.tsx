@@ -6,21 +6,30 @@ import { Pause, Play, Volume2 } from "lucide-react";
 export function AudioPlayer({
   src,
   accent,
+  autoPlay = true,
   onPlayingChange,
+  onEnded,
 }: {
   src: string | null;
   accent: string;
+  autoPlay?: boolean;
   onPlayingChange?: (playing: boolean) => void;
+  onEnded?: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const onEndedRef = useRef(onEnded);
   const [playing, setPlaying] = useState(false);
   const [blocked, setBlocked] = useState(false);
+
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+  }, [onEnded]);
 
   useEffect(() => {
     setPlaying(false);
     setBlocked(false);
     const el = audioRef.current;
-    if (!el || !src) return;
+    if (!el || !src || !autoPlay) return;
     const p = el.play();
     if (p) {
       p.then(() => {
@@ -29,9 +38,10 @@ export function AudioPlayer({
       }).catch(() => {
         setPlaying(false);
         setBlocked(true);
+        onEndedRef.current?.();
       });
     }
-  }, [src]);
+  }, [src, autoPlay]);
 
   useEffect(() => {
     onPlayingChange?.(playing);
@@ -59,7 +69,10 @@ export function AudioPlayer({
           setBlocked(false);
         }}
         onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          onEndedRef.current?.();
+        }}
       />
       <button
         type="button"

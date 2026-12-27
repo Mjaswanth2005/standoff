@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from src.actor import build_takeaway_card, coach_round, extract_offer, parse_local_move, write_line
+from src.actor import build_takeaway_card, coach_mistake, coach_round, extract_offer, parse_local_move, write_line
 from src.client import CACHE_DIR, CreditLimitError, DATA_DIR, _upstash_cmd
 from src.ears import transcribe
 from src.engine import (
@@ -34,7 +34,7 @@ from src.engine import (
     target_score,
 )
 from src.referee import classify_move
-from src.voice import speak
+from src.voice import coach_speaker_for, speak
 
 load_dotenv()
 
@@ -55,6 +55,10 @@ def _session_secret() -> bytes:
 
 
 def _sign_session(session: dict) -> str:
+    report_card = session.get("report_card")
+    if isinstance(report_card, dict) and isinstance(report_card.get("coach"), dict):
+        coach_copy = {k: v for k, v in report_card["coach"].items() if k != "audio_url"}
+        report_card = {**report_card, "coach": coach_copy}
     compact = {
         "scenario_id": session["scenario_id"],
         "custom_config": session.get("custom_config"),
@@ -63,7 +67,7 @@ def _sign_session(session: dict) -> str:
         "opening": session["opening"],
         "game_counted": session["game_counted"],
         "score_saved": session["score_saved"],
-        "report_card": session.get("report_card"),
+        "report_card": report_card,
         "history": [
             {k: v for k, v in item.items() if k != "audio_url"}
             for item in session.get("history", [])
@@ -243,12 +247,23 @@ def _next_player_game_number(nickname: str) -> int:
 
 
 def _safe_speak(
-    text: str, mood: str, speaker: str, mock: bool, language_code: str = "hi-IN"
+    text: str,
+    mood: str,
+    speaker: str,
+    mock: bool,
+    language_code: str = "hi-IN",
+    allow_pro_speaker: bool = True,
 ) -> tuple[str | None, str | None]:
     if mock:
         return None, None
     try:
-        path = speak(text, mood, speaker, language_code=language_code)
+        path = speak(
+            text,
+            mood,
+            speaker,
+            language_code=language_code,
+            allow_pro_speaker=allow_pro_speaker,
+        )
         if os.getenv("VERCEL"):
             encoded = base64.b64encode(path.read_bytes()).decode("ascii")
             return f"data:audio/mpeg;base64,{encoded}", None
@@ -290,6 +305,17 @@ def _build_report(
     score = apply_politely(base_score, avg_politeness) if state["status"] == "deal" else 0
     target_eval = target_score(scenario, state, target_price) if target_price else None
     coach = coach_round(scenario, state, history, mock=mock)
+    if coach and coach.get("why_weak"):
+        coach_spoken = f"{coach['why_weak']} Next time try: {coach['say_instead']}"
+        coach_audio_url, _ = _safe_speak(
+            coach_spoken,
+            "friendly",
+            coach_speaker_for(scenario),
+            mock,
+            language_code="en-IN",
+            allow_pro_speaker=False,
+        )
+        coach["audio_url"] = coach_audio_url
     takeaway = build_takeaway_card(scenario, state, target_price=target_price)
     return {
         "status": state["status"],
@@ -488,6 +514,17 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             req.mock,
             language_code=scenario.get("language_code", "hi-IN"),
         )
+        live_coach = coach_mistake(scenario, state, next_state, move, player_text=player_text)
+        coach_audio_url = None
+        if live_coach is not None and next_state["status"] == "playing":
+            coach_audio_url, _ = _safe_speak(
+                live_coach["spoken_text"],
+                "friendly",
+                coach_speaker_for(scenario),
+                req.mock,
+                language_code="en-IN",
+                allow_pro_speaker=False,
+            )
 
         with _SESSIONS_LOCK:
             session = _SESSIONS[session_id]
@@ -527,6 +564,8 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             "seller_line": line,
             "audio_url": audio_url,
             "audio_warning": audio_warning,
+            "coach": live_coach,
+            "coach_audio_url": coach_audio_url,
             "move": move,
             "history": history_copy,
             "report_card": report_card,

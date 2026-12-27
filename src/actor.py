@@ -309,6 +309,101 @@ def write_line(
     return line
 
 
+def coach_mistake(
+    scenario: Mapping,
+    prev_state: Mapping,
+    next_state: Mapping,
+    move: Mapping,
+    player_text: str = "",
+) -> dict | None:
+    """Return immediate coaching feedback when a move hurts leverage; never reads secret limit."""
+    if move.get("accept"):
+        return None
+
+    prev_patience = int(prev_state.get("patience", 100))
+    cur_patience = int(next_state.get("patience", prev_patience))
+    drop = max(0, prev_patience - cur_patience)
+    prev_reasons = set(prev_state.get("used_reasons") or [])
+    used_reasons = set(next_state.get("used_reasons") or [])
+    reason = move.get("reason")
+    is_earn_more = scenario.get("direction") == "earn_more"
+    step = int(scenario.get("step", 100))
+    cur_price = int(next_state.get("price", scenario.get("opening_price", 1000)))
+    next_anchor = cur_price + step if is_earn_more else max(step, cur_price - step)
+
+    mistake_type: str | None = None
+    title = ""
+    why_weak = ""
+
+    if move.get("rude"):
+        mistake_type = "rude"
+        title = "Tone hurt your leverage (-30 patience)"
+        why_weak = "Rude or dismissive words drop patience by 30 without moving the price."
+    elif drop >= 25 or (next_state.get("mood") == "annoyed" and not move.get("rude") and drop > 0):
+        mistake_type = "extreme_offer"
+        title = "Offer jumped too far (-25 patience)"
+        why_weak = "An extreme jump annoys the counterparty and stalls any concession."
+    elif move.get("walk_away") and next_state.get("status") == "no_deal":
+        mistake_type = "fatal_walk_away"
+        title = "Walk-away ended the round"
+        why_weak = "Walking away a second time or below 40% patience closes with no deal."
+    elif reason and reason not in ("none", "") and reason in prev_reasons:
+        mistake_type = "repeated_reason"
+        title = f"Repeated '{reason}' tactic (-10 patience)"
+        why_weak = f"Repeating {reason} a second time costs 10 patience and gives zero discount."
+    elif (
+        not move.get("walk_away")
+        and reason in (None, "none", "")
+        and next_state.get("offer") is not None
+    ):
+        mistake_type = "no_reason"
+        title = "Offer had no reason (-5 patience)"
+        why_weak = "A bare number without a reason moves the price less and costs patience."
+    elif (
+        not move.get("walk_away")
+        and reason in (None, "none", "")
+        and next_state.get("offer") is None
+        and cur_price == int(prev_state.get("price", cur_price))
+        and next_state.get("status") == "playing"
+    ):
+        mistake_type = "stalled_turn"
+        title = "Turn stalled without a clear offer"
+        why_weak = "Repeating their price or replying without a reason and number stalls momentum."
+
+    if mistake_type is None:
+        return None
+
+    item = str(scenario.get("item") or "this")
+    if is_earn_more:
+        say_instead = (
+            f"Based on market rates for {item} and my experience, ₹{next_anchor:,} feels fair."
+        )
+    else:
+        unused = [r for r in ("competitor", "budget", "loyalty", "defect", "bulk") if r not in used_reasons]
+        pick = unused[0] if unused else "budget"
+        if pick == "competitor":
+            say_instead = f"Another place quoted less for {item}. If we do ₹{next_anchor:,}, I can confirm now."
+        elif pick == "budget":
+            say_instead = f"My budget for {item} is tight right now. Can we settle at ₹{next_anchor:,}?"
+        elif pick == "loyalty":
+            say_instead = f"I come back regularly for {item}. Help me out at ₹{next_anchor:,} and it's done."
+        elif pick == "defect":
+            say_instead = f"I noticed a small issue on {item}. Considering that, ₹{next_anchor:,} is fair."
+        else:
+            say_instead = f"If I add more with {item}, could we close at ₹{next_anchor:,}?"
+
+    spoken_text = f"{why_weak} Next time try: {say_instead}"
+    return {
+        "turn": int(next_state.get("turn", 0)),
+        "mistake_type": mistake_type,
+        "title": title,
+        "why_weak": why_weak,
+        "say_instead": say_instead,
+        "spoken_text": spoken_text,
+        "player_text": player_text,
+    }
+
+
 def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
     if not history:
         return None

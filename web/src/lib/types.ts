@@ -70,6 +70,17 @@ export interface CoachFeedback {
   weakest_quote: string;
   why_weak: string;
   say_instead: string;
+  audio_url?: string | null;
+}
+
+export interface LiveCoachFeedback {
+  turn: number;
+  mistake_type: string;
+  title: string;
+  why_weak: string;
+  say_instead: string;
+  spoken_text: string;
+  player_text?: string;
 }
 
 export interface TakeawayCard {

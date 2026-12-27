@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   Copy,
@@ -10,13 +10,17 @@ import {
   Smartphone,
   Target,
   Trophy,
+  Volume2,
+  VolumeX,
   XCircle,
 } from "lucide-react";
+import { AudioPlayer } from "@/components/AudioPlayer";
 import type { ReportCard as ReportCardType, Scenario, TurnEntry } from "@/lib/types";
 
 export function ReportCard({
   scenario,
   report,
+  coachVoiceEnabled = true,
   onSaveScore,
   onPlayAgain,
   onShareChallenge,
@@ -24,6 +28,7 @@ export function ReportCard({
   scenario: Scenario;
   report: ReportCardType;
   history: TurnEntry[];
+  coachVoiceEnabled?: boolean;
   onSaveScore: (nickname: string) => Promise<void>;
   onPlayAgain: () => void;
   onShareChallenge: (nickname: string, score: number) => Promise<void>;
@@ -34,6 +39,33 @@ export function ReportCard({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedCard, setCopiedCard] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [speakingCoach, setSpeakingCoach] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const speakReportCoach = () => {
+    if (!report.coach || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (speakingCoach) {
+      window.speechSynthesis.cancel();
+      setSpeakingCoach(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(
+      `${report.coach.why_weak} Next time try: ${report.coach.say_instead}`
+    );
+    utter.rate = 1.02;
+    utter.onend = () => setSpeakingCoach(false);
+    utter.onerror = () => setSpeakingCoach(false);
+    setSpeakingCoach(true);
+    window.speechSynthesis.speak(utter);
+  };
 
   const isDeal = report.status === "deal";
 
@@ -207,9 +239,21 @@ export function ReportCard({
         <div className="space-y-2.5">
           {report.coach && report.coach.weakest_quote && (
             <div className="rounded-xl border border-[#272A33] bg-[#12141A] p-3.5 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-sky-300">
-                <MessageSquareQuote className="h-3.5 w-3.5" />
-                Coaching feedback (Turn {report.coach.turn})
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-sky-300">
+                  <MessageSquareQuote className="h-3.5 w-3.5" />
+                  Coaching feedback (Turn {report.coach.turn})
+                </div>
+                {!report.coach.audio_url && (
+                  <button
+                    type="button"
+                    onClick={speakReportCoach}
+                    className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#090A0D] px-2 py-1 text-[11px] text-sky-200 hover:border-sky-400/40"
+                  >
+                    {speakingCoach ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                    {speakingCoach ? "Stop" : "Hear Coach"}
+                  </button>
+                )}
               </div>
               <p className="mt-1.5 text-[#D4D6DC] italic">
                 &ldquo;{report.coach.weakest_quote}&rdquo;
@@ -219,6 +263,13 @@ export function ReportCard({
                 <strong className="mr-1.5 text-emerald-300">Say instead:</strong>
                 {report.coach.say_instead}
               </p>
+              {report.coach.audio_url && (
+                <AudioPlayer
+                  src={report.coach.audio_url}
+                  accent="#38BDF8"
+                  autoPlay={coachVoiceEnabled}
+                />
+              )}
             </div>
           )}
 

@@ -20,11 +20,28 @@ def moods() -> dict:
         return yaml.safe_load(handle)
 
 
-def speak(text: str, mood: str, speaker: str, language_code: str = "hi-IN") -> Path:
+def coach_speaker_for(scenario: dict | None = None) -> str:
+    override = os.getenv("COACH_SPEAKER")
+    if override:
+        return override
+    seller_speaker = str((scenario or {}).get("speaker") or "")
+    seller_gender = str((scenario or {}).get("seller_gender") or "")
+    if seller_speaker == "ishita_en_customer" or seller_gender == "female":
+        return "dev_en_conversational"
+    return "ishita_en_customer"
+
+
+def speak(
+    text: str,
+    mood: str,
+    speaker: str,
+    language_code: str = "hi-IN",
+    allow_pro_speaker: bool = True,
+) -> Path:
     all_moods = moods()
     mood_settings = all_moods.get(mood, all_moods["friendly"])
     model = os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash"
-    if os.getenv("BULBUL_PRO_SPEAKER"):
+    if allow_pro_speaker and os.getenv("BULBUL_PRO_SPEAKER"):
         speaker = os.getenv("BULBUL_PRO_SPEAKER")
 
     pace = float(mood_settings["pace"])

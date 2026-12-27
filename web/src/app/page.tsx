@@ -9,6 +9,7 @@ import {
   CornerDownLeft,
   Download,
   Footprints,
+  MessageSquareQuote,
   Mic,
   Plus,
   RotateCcw,
@@ -18,6 +19,8 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
@@ -32,6 +35,7 @@ import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
 import type {
   CustomScenarioConfig,
   GameState,
+  LiveCoachFeedback,
   ReportCard as ReportCardType,
   Scenario,
   TurnEntry,
@@ -83,6 +87,11 @@ export default function HomePage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [uncertainMsg, setUncertainMsg] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [coachVoiceEnabled, setCoachVoiceEnabled] = useState(true);
+  const [liveCoach, setLiveCoach] = useState<LiveCoachFeedback | null>(null);
+  const [liveCoachAudioUrl, setLiveCoachAudioUrl] = useState<string | null>(null);
+  const [sellerAudioDone, setSellerAudioDone] = useState(true);
+  const [coachSynthSpeaking, setCoachSynthSpeaking] = useState(false);
 
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -103,6 +112,38 @@ export default function HomePage() {
     sessionRef.current = { id: sessionId, token: sessionToken, mock };
   }, [sessionId, sessionToken, mock]);
 
+  const stopCoachSpeech = useCallback(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setCoachSynthSpeaking(false);
+  }, []);
+
+  const speakWithSynth = useCallback((text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 1.02;
+    utter.onend = () => setCoachSynthSpeaking(false);
+    utter.onerror = () => setCoachSynthSpeaking(false);
+    setCoachSynthSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  }, []);
+
+  useEffect(() => () => stopCoachSpeech(), [stopCoachSpeech]);
+
+  useEffect(() => {
+    if (
+      coachVoiceEnabled &&
+      sellerAudioDone &&
+      liveCoach &&
+      !liveCoachAudioUrl &&
+      gameState?.status === "playing"
+    ) {
+      speakWithSynth(liveCoach.spoken_text);
+    }
+  }, [coachVoiceEnabled, sellerAudioDone, liveCoach, liveCoachAudioUrl, gameState?.status, speakWithSynth]);
+
   const startRound = useCallback(
     async (opts: {
       scenarioId?: string;
@@ -110,6 +151,7 @@ export default function HomePage() {
       target?: number | null;
       useMock: boolean;
     }) => {
+      stopCoachSpeech();
       setBusy(true);
       setErrorMsg(null);
       setUncertainMsg(null);
@@ -118,6 +160,9 @@ export default function HomePage() {
       setTypedText("");
       setHistory([]);
       setReportCard(null);
+      setLiveCoach(null);
+      setLiveCoachAudioUrl(null);
+      setSellerAudioDone(true);
       setFeedbackSentTurns({});
       try {
         const res = await fetch("/api/game/start", {
@@ -314,6 +359,9 @@ export default function HomePage() {
     setBusy(true);
     setErrorMsg(null);
     setUncertainMsg(null);
+    stopCoachSpeech();
+    setLiveCoach(null);
+    setLiveCoachAudioUrl(null);
     try {
       const res = await fetch(`/api/game/${sessionId}/turn`, {
         method: "POST",
@@ -337,6 +385,9 @@ export default function HomePage() {
       setSellerLine(data.seller_line);
       setAudioUrl(data.audio_url);
       setAudioWarning(data.audio_warning || null);
+      setSellerAudioDone(!data.audio_url);
+      setLiveCoach(data.coach || null);
+      setLiveCoachAudioUrl(data.coach_audio_url || null);
       setHistory(data.history || []);
       setReportCard(data.report_card || null);
       setTypedText("");
@@ -509,6 +560,28 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !coachVoiceEnabled;
+                if (!next) stopCoachSpeech();
+                setCoachVoiceEnabled(next);
+              }}
+              aria-pressed={coachVoiceEnabled}
+              title="Toggle voice coach"
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                coachVoiceEnabled
+                  ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
+                  : "border-[#272A33] bg-[#12141A] text-[#9BA0AA] hover:text-white"
+              }`}
+            >
+              {coachVoiceEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">Coach Voice</span>
+            </button>
             {showMockToggle && (
               <button
                 type="button"
@@ -867,12 +940,72 @@ export default function HomePage() {
                     src={audioUrl}
                     accent={moodTheme.accent}
                     onPlayingChange={setIsSpeaking}
+                    onEnded={() => setSellerAudioDone(true)}
                   />
                   {audioWarning && (
                     <p className="mt-2 text-xs text-amber-300/90">Audio unavailable: {audioWarning}</p>
                   )}
                 </div>
               </BorderBeam>
+            )}
+
+            {liveCoach && gameState?.status === "playing" && (
+              <div
+                role="region"
+                aria-label="Live voice coach feedback"
+                className="rounded-2xl border border-sky-400/35 bg-[#12141A]/95 p-4 text-xs backdrop-blur-md"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-sky-300">
+                    <MessageSquareQuote className="h-4 w-4 shrink-0" />
+                    <span>
+                      Coach · Turn {liveCoach.turn}: {liveCoach.title}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!liveCoachAudioUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          coachSynthSpeaking
+                            ? stopCoachSpeech()
+                            : speakWithSynth(liveCoach.spoken_text)
+                        }
+                        className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-[#090A0D] px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/15"
+                      >
+                        {coachSynthSpeaking ? (
+                          <VolumeX className="h-3 w-3" />
+                        ) : (
+                          <Volume2 className="h-3 w-3" />
+                        )}
+                        {coachSynthSpeaking ? "Stop" : "Hear Coach"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeardText("");
+                        setTypedText(liveCoach.say_instead);
+                      }}
+                      className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      Use phrasing
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-2 leading-relaxed text-[#D4D6DC]">{liveCoach.why_weak}</p>
+                <p className="mt-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-emerald-100">
+                  <strong className="mr-1.5 text-emerald-300">Try saying:</strong>
+                  {liveCoach.say_instead}
+                </p>
+                {liveCoachAudioUrl && (
+                  <AudioPlayer
+                    src={liveCoachAudioUrl}
+                    accent="#38BDF8"
+                    autoPlay={coachVoiceEnabled && sellerAudioDone}
+                  />
+                )}
+              </div>
             )}
 
             {history.length > 0 && audioUrl && !feedbackSentTurns[history.length] && (
@@ -913,6 +1046,7 @@ export default function HomePage() {
                 scenario={activeScenario}
                 report={reportCard}
                 history={history}
+                coachVoiceEnabled={coachVoiceEnabled}
                 onSaveScore={saveScore}
                 onPlayAgain={() =>
                   startRound({
