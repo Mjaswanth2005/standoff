@@ -144,11 +144,11 @@ def extract_offer(text: str, current_price: int, use_api: bool = True) -> int | 
 
 
 REASON_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("competitor", ("competitor", "another shop", "other shop", "other place", "quoted", "cheaper")),
+    ("competitor", ("competitor", "another shop", "other shop", "another place", "other place", "quoted", "cheaper", "market rate", "competing")),
     ("defect", ("defect", "scratch", "dent", "damage", "broken", "issue")),
     ("budget", ("budget", "tight", "afford", "cash", "student")),
-    ("loyalty", ("loyalty", "loyal", "regular", "years", "long-term")),
-    ("bulk", ("bulk", "multiple", "extra", "bundle")),
+    ("loyalty", ("loyalty", "loyal", "regular", "come back", "years", "long-term", "experience", "skills")),
+    ("bulk", ("bulk", "multiple", "extra", "bundle", "add more")),
 )
 
 
@@ -318,7 +318,12 @@ def coach_mistake(
     intervening: bool = False,
 ) -> dict | None:
     """Return immediate coaching feedback when a move hurts leverage; never reads secret limit."""
-    if move.get("accept"):
+    accepted_opening = (
+        bool(move.get("accept"))
+        and int(prev_state.get("turn", 0)) == 0
+        and int(next_state.get("price", 0)) == int(scenario.get("opening_price", 0))
+    )
+    if move.get("accept") and not accepted_opening:
         return None
 
     prev_patience = int(prev_state.get("patience", 100))
@@ -330,7 +335,7 @@ def coach_mistake(
     is_earn_more = scenario.get("direction") == "earn_more"
     step = int(scenario.get("step", 100))
     cur_price = int(next_state.get("price", scenario.get("opening_price", 1000)))
-    base_price = int(prev_state.get("price", cur_price)) if intervening else cur_price
+    base_price = int(prev_state.get("price", cur_price)) if (intervening or accepted_opening) else cur_price
     if is_earn_more:
         next_anchor = min(int(round((base_price * 1.25) / step) * step), base_price + step * 3)
         next_anchor = max(base_price + step, next_anchor)
@@ -344,7 +349,11 @@ def coach_mistake(
     title = ""
     why_weak = ""
 
-    if move.get("rude"):
+    if accepted_opening:
+        mistake_type = "accepted_opening"
+        title = "Accepted opening quote immediately"
+        why_weak = "You accepted the very first price before asking for any concession."
+    elif move.get("rude"):
         mistake_type = "rude"
         title = "Tone hurt your leverage (-30 patience)"
         why_weak = "Rude or dismissive words drop patience by 30 without moving the price."
@@ -417,7 +426,9 @@ def coach_mistake(
     }
 
 
-def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
+def _pick_weakest_turn(
+    history: list[dict], scenario: Mapping | None = None
+) -> tuple[int, dict, str] | None:
     if not history:
         return None
     best_idx = 0
@@ -425,6 +436,7 @@ def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
     best_reason = "Bare counter-offers move the price slower than tying your offer to a concrete reason."
     prev_patience = 100
     seen_reasons: set[str] = set()
+    opening_price = int(scenario.get("opening_price", 0)) if scenario else 0
 
     for idx, item in enumerate(history):
         move = item.get("move") or {}
@@ -432,6 +444,7 @@ def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
         drop = max(0, prev_patience - cur_patience)
         prev_patience = cur_patience
         reason = move.get("reason")
+        item_price = int(item.get("state", {}).get("price", 0))
 
         score = 0
         why = best_reason
@@ -441,6 +454,9 @@ def _pick_weakest_turn(history: list[dict]) -> tuple[int, dict, str] | None:
         elif drop >= 25:
             score = 85
             why = "Extreme anchor offers annoy the counterparty (-25 patience) without earning a concession."
+        elif idx == 0 and move.get("accept") and opening_price and item_price == opening_price:
+            score = 80
+            why = "Accepting the very first quote leaves all possible concessions on the table."
         elif reason and reason in seen_reasons:
             score = 70
             why = f"Repeating '{reason}' a second time only costs patience (-10) and gives zero price movement."
@@ -506,7 +522,7 @@ def build_takeaway_card(scenario: dict, state: dict, target_price: int | None = 
 
 
 def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = False) -> dict:
-    picked = _pick_weakest_turn(history)
+    picked = _pick_weakest_turn(history, scenario=scenario)
     if not picked:
         return {
             "turn": 0,

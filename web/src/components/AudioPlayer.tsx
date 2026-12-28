@@ -8,12 +8,16 @@ export function AudioPlayer({
   src,
   accent,
   autoPlay = true,
+  playKey = 0,
+  forcePause = false,
   onPlayingChange,
   onEnded,
 }: {
   src: string | null;
   accent: string;
   autoPlay?: boolean;
+  playKey?: number | string;
+  forcePause?: boolean;
   onPlayingChange?: (playing: boolean) => void;
   onEnded?: () => void;
 }) {
@@ -26,11 +30,20 @@ export function AudioPlayer({
     onEndedRef.current = onEnded;
   }, [onEnded]);
 
+  // Pause immediately when mic starts or voice is muted
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !forcePause) return;
+    if (!el.paused) el.pause();
+    setPlaying(false);
+  }, [forcePause]);
+
   useEffect(() => {
     setPlaying(false);
     setBlocked(false);
     const el = audioRef.current;
-    if (!el || !src || !autoPlay) return;
+    if (!el || !src || !autoPlay || forcePause) return;
+    el.currentTime = 0;
     const p = el.play();
     if (p) {
       p.then(() => {
@@ -42,7 +55,7 @@ export function AudioPlayer({
         onEndedRef.current?.();
       });
     }
-  }, [src, autoPlay]);
+  }, [src, playKey, autoPlay, forcePause]);
 
   useEffect(() => {
     onPlayingChange?.(playing);
@@ -78,7 +91,7 @@ export function AudioPlayer({
       <button
         type="button"
         onClick={toggle}
-        aria-label={playing ? "Pause seller voice" : "Play seller voice"}
+        aria-label={playing ? "Pause voice" : "Play voice"}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#090A0D] transition hover:brightness-95"
         style={{ backgroundColor: accent }}
       >

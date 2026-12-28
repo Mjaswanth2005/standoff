@@ -1,6 +1,17 @@
 "use client";
 
-import { Briefcase, Car, Home, Plus, ShieldCheck, ShoppingBag, Wrench } from "lucide-react";
+import {
+  AlertTriangle,
+  Briefcase,
+  Car,
+  Home,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+  TrendingUp,
+  Wrench,
+} from "lucide-react";
+import type { ProgressSummary } from "@/lib/progress";
 import type { Scenario } from "@/lib/types";
 
 const SCENARIO_ICONS: Record<string, React.ReactNode> = {
@@ -16,15 +27,19 @@ export function ScenarioSidebar({
   selectedId,
   isCustomActive,
   busy,
+  progress,
   onSelect,
   onOpenCreate,
+  onClearProgress,
 }: {
   scenarios: Scenario[];
   selectedId: string;
   isCustomActive: boolean;
   busy: boolean;
+  progress: ProgressSummary;
   onSelect: (id: string) => void;
   onOpenCreate: () => void;
+  onClearProgress: () => void;
 }) {
   return (
     <aside className="flex h-full flex-col justify-between bg-[#0D0E12]">
@@ -88,6 +103,101 @@ export function ScenarioSidebar({
             <Plus className="h-3.5 w-3.5" />
             Create Your Own Scenario
           </button>
+        </div>
+
+        {/* Browser Progress History */}
+        <div
+          role="region"
+          aria-label="Your progress"
+          className="border-t border-[#1C1E24] px-4 py-3.5"
+        >
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F5F2]">
+              <TrendingUp className="h-3.5 w-3.5 text-[#E8FF47]" />
+              Your progress
+            </span>
+            {(progress.totalRounds > 0 || progress.topMistake) && (
+              <button
+                type="button"
+                onClick={onClearProgress}
+                className="text-[11px] text-[#6D727D] hover:text-[#D4D6DC]"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {progress.totalRounds === 0 && !progress.topMistake ? (
+            <p className="mt-2 text-[11px] leading-relaxed text-[#6D727D]">
+              Recent scores and your most frequent mistake save automatically in this browser.
+            </p>
+          ) : (
+            <div className="mt-2.5 space-y-2.5">
+              {progress.totalRounds > 0 && (
+                <>
+                  <div className="flex items-baseline justify-between text-xs">
+                    <div>
+                      <span className="text-[#9BA0AA]">Latest </span>
+                      <strong className="font-mono-num text-[#F5F5F2]">
+                        {progress.latestScore}/100
+                      </strong>
+                      {progress.scoreDelta !== null && (
+                        <span
+                          className={`font-mono-num ml-1.5 text-[11px] font-semibold ${
+                            progress.scoreDelta > 0
+                              ? "text-emerald-400"
+                              : progress.scoreDelta < 0
+                                ? "text-amber-300"
+                                : "text-[#9BA0AA]"
+                          }`}
+                        >
+                          {progress.scoreDelta > 0
+                            ? `+${progress.scoreDelta}`
+                            : progress.scoreDelta}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono-num text-[11px] text-[#9BA0AA]">
+                      Best {progress.bestScore}
+                    </span>
+                  </div>
+
+                  <div
+                    aria-label="Recent round scores"
+                    className="flex h-7 items-end gap-1 rounded-lg border border-[#1C1E24] bg-[#090A0D] px-2 py-1.5"
+                  >
+                    {progress.recentRounds.map((r) => (
+                      <div
+                        key={r.id}
+                        title={`${r.scenarioTitle}: ${r.score}/100${r.unranked ? " (Unranked)" : ""}`}
+                        className="flex-1 rounded-sm transition-all"
+                        style={{
+                          height: `${Math.max(18, r.score)}%`,
+                          backgroundColor: r.unranked
+                            ? "#F59E0B"
+                            : r.status === "deal"
+                              ? "#E8FF47"
+                              : "#4B5563",
+                        }}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {progress.topMistake && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5 text-amber-200">
+                    <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
+                    <span className="truncate">{progress.topMistake.label}</span>
+                  </span>
+                  <span className="font-mono-num shrink-0 font-semibold text-amber-300">
+                    {progress.topMistake.count}×
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

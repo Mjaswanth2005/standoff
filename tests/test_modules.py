@@ -562,3 +562,114 @@ def test_coach_intervention_pauses_turn_and_allows_bypass(tmp_path, monkeypatch)
     assert bdata["state"]["turn"] == 2
     assert bdata["state"]["patience"] == 90
     assert bdata["coach"]["mistake_type"] == "repeated_reason"
+
+
+def test_retry_turn_rewinds_state_across_stateless_clear_and_marks_unranked(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    api_client = TestClient(app)
+    start = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    sid = start["session_id"]
+
+    # Turn 1: bare offer mistake (price 2400 -> 2300, patience 100 -> 95)
+    t1 = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"player_text": "2000", "mock": True, "session_token": start["session_token"]},
+    ).json()
+    assert t1["state"]["turn"] == 1
+    assert t1["state"]["patience"] == 95
+    assert t1["coach"]["mistake_type"] == "no_reason"
+
+    # Rewind 1 step even after clearing in-memory _SESSIONS (tests revision precedence!)
+    server._SESSIONS.clear()
+    retried = api_client.post(
+        f"/api/game/{sid}/retry",
+        json={"session_token": t1["session_token"]},
+    )
+    assert retried.status_code == 200
+    rdata = retried.json()
+    assert rdata["unranked"] is True
+    assert rdata["state"]["turn"] == 0
+    assert rdata["state"]["patience"] == 100
+    assert rdata["state"]["price"] == 2400
+    assert rdata["history"] == []
+
+    # Say the better line and seal the deal -> report_card stays unranked & leaderboard rejects save
+    t1_better = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={
+            "player_text": "competitor shop quoted 2000",
+            "mock": True,
+            "session_token": rdata["session_token"],
+        },
+    ).json()
+    assert t1_better["unranked"] is True
+    assert t1_better["state"]["turn"] == 1
+    assert t1_better["state"]["patience"] == 100
+
+    done = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"direct_action": "accept", "mock": True, "session_token": t1_better["session_token"]},
+    ).json()
+    assert done["report_card"]["unranked"] is True
+
+    save_res = api_client.post(
+        "/api/score",
+        json={"session_id": sid, "nickname": "Tester", "session_token": done["session_token"]},
+    )
+    assert save_res.status_code == 400
+    assert "unranked" in save_res.json()["detail"].lower()
+
+
+def test_coach_flags_opening_accept_recognises_suggestions_and_ratings_summary(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    feedback_csv = tmp_path / "feedback.csv"
+    monkeypatch.setattr(server, "FEEDBACK", feedback_csv)
+    monkeypatch.setenv("BULBUL_PRO_MODEL", "bulbul:v4-pro")
+    monkeypatch.setenv("BULBUL_PRO_SPEAKER", "shubh_v4_pro")
+
+    api_client = TestClient(app)
+    health = api_client.get("/api/health").json()
+    assert health["v4_pro_configured"] is True
+
+    # Accepting the very first price triggers coach mistake + intervention
+    start = api_client.post("/api/game/start", json={"scenario_id": "scooter", "mock": True}).json()
+    sid = start["session_id"]
+    first_accept = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={
+            "direct_action": "accept",
+            "mock": True,
+            "session_token": start["session_token"],
+            "intervene_on_mistake": True,
+        },
+    ).json()
+    assert first_accept["intervened"] is True
+    assert first_accept["coach"]["mistake_type"] == "accepted_opening"
+
+    # Mock mode recognises the Coach's own suggested phrasing as a valid reason
+    suggestion = first_accept["coach"]["say_instead"]
+    parsed = actor.parse_local_move(suggestion, 2400, use_api=False)
+    assert parsed["reason"] == "competitor"
+
+    # Feedback sanitizes formula injection and records actual BULBUL_PRO_SPEAKER
+    api_client.post(
+        "/api/feedback",
+        json={"mood": "=1+1", "speaker": "shubh_hi_customer", "convincing": True},
+    )
+    api_client.post(
+        "/api/feedback",
+        json={"mood": "stubborn", "speaker": "shubh_hi_customer", "convincing": False},
+    )
+    raw_csv = feedback_csv.read_text(encoding="utf-8")
+    assert "'=1+1" in raw_csv
+    assert "shubh_v4_pro" in raw_csv
+
+    summary = api_client.get("/api/ratings/summary").json()
+    assert summary["total"] == 2
+    assert summary["yes"] == 1
+    assert summary["rate"] == 50
+    assert summary["by_speaker"][0]["key"] == "shubh_v4_pro"

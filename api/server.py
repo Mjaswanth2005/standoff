@@ -67,6 +67,8 @@ def _sign_session(session: dict) -> str:
         "opening": session["opening"],
         "game_counted": session["game_counted"],
         "score_saved": session["score_saved"],
+        "unranked": bool(session.get("unranked", False)),
+        "revision": int(session.get("revision", 0)),
         "report_card": report_card,
         "history": [
             {k: v for k, v in item.items() if k != "audio_url"}
@@ -97,11 +99,12 @@ def _get_session(session_id: str, session_token: str | None) -> dict | None:
     with _SESSIONS_LOCK:
         mem = _SESSIONS.get(session_id)
         if mem is not None and recovered is not None:
-            mem_turn = int(mem.get("state", {}).get("turn", 0))
-            rec_turn = int(recovered.get("state", {}).get("turn", 0))
-            chosen = dict(recovered) if rec_turn >= mem_turn else dict(mem)
+            mem_rev = int(mem.get("revision", mem.get("state", {}).get("turn", 0)))
+            rec_rev = int(recovered.get("revision", recovered.get("state", {}).get("turn", 0)))
+            chosen = dict(recovered) if rec_rev >= mem_rev else dict(mem)
             chosen["score_saved"] = bool(mem.get("score_saved") or recovered.get("score_saved"))
             chosen["game_counted"] = bool(mem.get("game_counted") or recovered.get("game_counted"))
+            chosen["unranked"] = bool(mem.get("unranked") or recovered.get("unranked"))
             _SESSIONS[session_id] = chosen
             return chosen
         if recovered is not None:
@@ -144,6 +147,10 @@ class TurnRequest(BaseModel):
     direct_action: Literal["accept", "walk_away"] | None = None
     target_price: int | None = None
     intervene_on_mistake: bool = False
+
+
+class RetryRequest(BaseModel):
+    session_token: str | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -295,6 +302,7 @@ def _build_report(
     history: list[dict],
     mock: bool = False,
     target_price: int | None = None,
+    unranked: bool = False,
 ) -> dict:
     base_score = money_score(scenario, state)
     politeness_values = [
@@ -330,6 +338,7 @@ def _build_report(
         "target_eval": target_eval,
         "coach": coach,
         "takeaway": takeaway,
+        "unranked": bool(unranked),
     }
 
 
@@ -338,6 +347,10 @@ def health() -> dict:
     return {
         "ok": True,
         "has_api_key": bool(os.getenv("SARVAM_API_KEY")),
+        "v4_pro_configured": bool(os.getenv("BULBUL_PRO_MODEL")),
+        "upstash_configured": bool(
+            os.getenv("UPSTASH_REDIS_REST_URL") and os.getenv("UPSTASH_REDIS_REST_TOKEN")
+        ),
         "download_enabled": bool(os.getenv("DOWNLOAD_PASSWORD")),
         "games_today": _read_daily_count(),
         "max_games_per_day": int(os.getenv("MAX_GAMES_PER_DAY", "100")),
@@ -389,6 +402,8 @@ def start_game(req: StartRequest) -> dict:
         "opening": opening_line,
         "game_counted": False,
         "score_saved": False,
+        "unranked": False,
+        "revision": 0,
         "report_card": None,
     }
     with _SESSIONS_LOCK:
@@ -403,6 +418,7 @@ def start_game(req: StartRequest) -> dict:
         "seller_line": opening_line,
         "audio_url": audio_url,
         "audio_warning": audio_warning,
+        "unranked": False,
         "mock": req.mock,
     }
 
@@ -539,7 +555,8 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                     **live_coach,
                     "intervened": True,
                     "patience_at_risk": max(0, int(state["patience"]) - int(next_state["patience"])),
-                    "would_end_game": next_state["status"] == "no_deal",
+                    "would_end_game": next_state["status"] in ("no_deal", "deal")
+                    and live_coach["mistake_type"] in ("fatal_walk_away", "accepted_opening"),
                 },
                 "coach_audio_url": coach_audio_url,
                 "move": move,
@@ -583,6 +600,8 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             })
             session["state"] = next_state
             session["opening"] = line
+            session["revision"] = int(session.get("revision", 0)) + 1
+            unranked = bool(session.get("unranked", False))
             history_copy = list(session["history"])
 
         # The coach calls 105B, so build the report without holding the shared lock.
@@ -590,12 +609,22 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         if next_state["status"] != "playing":
             try:
                 report_card = _build_report(
-                    scenario, next_state, history_copy, mock=req.mock, target_price=target_price
+                    scenario,
+                    next_state,
+                    history_copy,
+                    mock=req.mock,
+                    target_price=target_price,
+                    unranked=unranked,
                 )
             except CreditLimitError:
                 # The turn is already played; fall back to the built-in coach text.
                 report_card = _build_report(
-                    scenario, next_state, history_copy, mock=True, target_price=target_price
+                    scenario,
+                    next_state,
+                    history_copy,
+                    mock=True,
+                    target_price=target_price,
+                    unranked=unranked,
                 )
 
         with _SESSIONS_LOCK:
@@ -606,6 +635,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         return {
             "uncertain": False,
             "intervened": False,
+            "unranked": unranked,
             "session_token": next_token,
             "state": next_state,
             "seller_line": line,
@@ -623,6 +653,44 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         raise HTTPException(status_code=502, detail=f"Sarvam API error: {exc}") from exc
 
 
+@app.post("/api/game/{session_id}/retry")
+def retry_last_turn(session_id: str, req: RetryRequest) -> dict:
+    session = _get_session(session_id, req.session_token)
+    if not session:
+        raise HTTPException(status_code=404, detail="Game session not found")
+
+    with _SESSIONS_LOCK:
+        if session.get("score_saved"):
+            raise HTTPException(status_code=409, detail="Cannot retry after score has been saved")
+        history = session.get("history") or []
+        if not history:
+            raise HTTPException(status_code=400, detail="No completed turn to retry")
+
+        scenario = _resolve_session_scenario(session)
+        removed = history.pop()
+        prev_state = dict(history[-1]["state"]) if history else create_state(scenario)
+        prev_opening = history[-1]["seller_line"] if history else scenario["opening_line"]
+        prev_audio_url = history[-1].get("audio_url") if history else None
+
+        session["state"] = prev_state
+        session["opening"] = prev_opening
+        session["report_card"] = None
+        session["unranked"] = True
+        session["revision"] = int(session.get("revision", 0)) + 1
+        history_copy = list(history)
+        next_token = _sign_session(session)
+
+    return {
+        "session_token": next_token,
+        "state": prev_state,
+        "seller_line": prev_opening,
+        "audio_url": prev_audio_url,
+        "history": history_copy,
+        "unranked": True,
+        "rewound_from_turn": int(removed.get("state", {}).get("turn", len(history_copy) + 1)),
+    }
+
+
 @app.get("/api/audio/{digest}")
 def get_audio(digest: str):
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -635,16 +703,65 @@ def get_audio(digest: str):
 
 @app.post("/api/feedback")
 def save_feedback(req: FeedbackRequest) -> dict:
+    used_speaker = os.getenv("BULBUL_PRO_SPEAKER") or req.speaker
     row = {
         "timestamp": date.today().isoformat(),
-        "mood": req.mood,
-        "model": os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash",
-        "speaker": req.speaker,
+        "mood": _sanitize_csv_cell(req.mood),
+        "model": _sanitize_csv_cell(os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash"),
+        "speaker": _sanitize_csv_cell(used_speaker),
         "convincing": "yes" if req.convincing else "no",
     }
     _append_csv(FEEDBACK, ["timestamp", "mood", "model", "speaker", "convincing"], row)
     _upstash_cmd(["RPUSH", "standoff:feedback", json.dumps(row)])
     return {"saved": True}
+
+
+def _aggregate_feedback(rows: list[dict], field: str) -> list[dict]:
+    buckets: dict[str, dict[str, int]] = {}
+    for row in rows:
+        key = str(row.get(field) or "unknown").lstrip("'") or "unknown"
+        entry = buckets.setdefault(key, {"total": 0, "yes": 0})
+        entry["total"] += 1
+        if str(row.get("convincing") or "").strip().lower() == "yes":
+            entry["yes"] += 1
+    result = [
+        {
+            "key": k,
+            "total": v["total"],
+            "yes": v["yes"],
+            "rate": round(100 * v["yes"] / v["total"]),
+        }
+        for k, v in buckets.items()
+    ]
+    result.sort(key=lambda item: (-item["total"], item["key"]))
+    return result
+
+
+@app.get("/api/ratings/summary")
+def ratings_summary() -> dict:
+    rows: list[dict] = []
+    remote_rows = _upstash_cmd(["LRANGE", "standoff:feedback", 0, -1])
+    if isinstance(remote_rows, list) and remote_rows:
+        for raw in remote_rows:
+            try:
+                rows.append(json.loads(raw))
+            except Exception:
+                continue
+    elif FEEDBACK.exists():
+        with _CSV_LOCK:
+            with FEEDBACK.open("r", newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+
+    total = len(rows)
+    yes = sum(1 for r in rows if str(r.get("convincing") or "").strip().lower() == "yes")
+    return {
+        "total": total,
+        "yes": yes,
+        "rate": round(100 * yes / total) if total else None,
+        "by_mood": _aggregate_feedback(rows, "mood"),
+        "by_speaker": _aggregate_feedback(rows, "speaker"),
+        "by_model": _aggregate_feedback(rows, "model"),
+    }
 
 
 @app.post("/api/score")
@@ -657,6 +774,11 @@ def save_score(req: ScoreRequest) -> dict:
     with _SESSIONS_LOCK:
         if session["score_saved"]:
             raise HTTPException(status_code=409, detail="Score already saved for this game")
+        if session.get("unranked"):
+            raise HTTPException(
+                status_code=400,
+                detail="Retried rounds are unranked and cannot be saved to the leaderboard.",
+            )
         if not session.get("report_card"):
             raise HTTPException(status_code=400, detail="Game is not finished yet")
         report = session["report_card"]

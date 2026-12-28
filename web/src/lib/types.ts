@@ -106,4 +106,5 @@ export interface ReportCard {
   target_eval?: TargetEval | null;
   coach?: CoachFeedback | null;
   takeaway?: TakeawayCard | null;
+  unranked?: boolean;
 }

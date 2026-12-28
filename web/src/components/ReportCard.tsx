@@ -21,16 +21,22 @@ export function ReportCard({
   scenario,
   report,
   coachVoiceEnabled = true,
+  canRetryLastTurn = false,
+  retrying = false,
   onSaveScore,
   onPlayAgain,
+  onRetryLastTurn,
   onShareChallenge,
 }: {
   scenario: Scenario;
   report: ReportCardType;
   history: TurnEntry[];
   coachVoiceEnabled?: boolean;
+  canRetryLastTurn?: boolean;
+  retrying?: boolean;
   onSaveScore: (nickname: string) => Promise<void>;
   onPlayAgain: () => void;
+  onRetryLastTurn?: (suggestedLine?: string) => void;
   onShareChallenge: (nickname: string, score: number) => Promise<void>;
 }) {
   const [nickname, setNickname] = useState("");
@@ -123,13 +129,18 @@ export function ReportCard({
 
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F2]">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#F5F5F2]">
               {isDeal ? (
                 <Trophy className="h-4 w-4 text-emerald-400" />
               ) : (
                 <XCircle className="h-4 w-4 text-red-400" />
               )}
               <span>{isDeal ? "Deal Sealed" : "Walked Away: No Deal"}</span>
+              {report.unranked && (
+                <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                  Unranked · Retried
+                </span>
+              )}
             </div>
             <p className="mt-1 text-xs text-[#9BA0AA]">
               {scenario.title} · Secret limit unlocked
@@ -191,28 +202,47 @@ export function ReportCard({
             </div>
           </div>
 
-          <div className="flex gap-2">
-            <input
-              type="text"
-              maxLength={40}
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="Your nickname"
-              disabled={saved}
-              className="flex-1 rounded-xl border border-[#272A33] bg-[#090A0D] px-3.5 py-2 text-sm text-[#F5F5F2] placeholder:text-[#6D727D] focus:border-[#E8FF47] focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || saved}
-              className="rounded-xl border border-[#272A33] bg-[#16181F] px-4 py-2 text-xs font-semibold text-[#F5F5F2] transition hover:border-[#F5F5F2]/30 disabled:opacity-50"
-            >
-              {saved ? "Saved" : saving ? "Saving..." : "Save score"}
-            </button>
-          </div>
-          {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+          {report.unranked ? (
+            <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+              Retried practice round — marked <strong>unranked</strong> (excluded from ranked leaderboard, saved to local progress).
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={nickname}
+                  onChange={(e) => setNickname(e.target.value)}
+                  placeholder="Your nickname"
+                  disabled={saved}
+                  className="flex-1 rounded-xl border border-[#272A33] bg-[#090A0D] px-3.5 py-2 text-sm text-[#F5F5F2] placeholder:text-[#6D727D] focus:border-[#E8FF47] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={saving || saved}
+                  className="rounded-xl border border-[#272A33] bg-[#16181F] px-4 py-2 text-xs font-semibold text-[#F5F5F2] transition hover:border-[#F5F5F2]/30 disabled:opacity-50"
+                >
+                  {saved ? "Saved" : saving ? "Saving..." : "Save score"}
+                </button>
+              </div>
+              {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+            </>
+          )}
 
           <div className="grid grid-cols-2 gap-2">
+            {canRetryLastTurn && onRetryLastTurn && (
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => onRetryLastTurn(report.coach?.say_instead)}
+                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 py-2.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {retrying ? "Rewinding..." : "Retry last turn (Unranked)"}
+              </button>
+            )}
             <button
               type="button"
               onClick={shareChallenge}
@@ -268,6 +298,7 @@ export function ReportCard({
                   src={report.coach.audio_url}
                   accent="#38BDF8"
                   autoPlay={coachVoiceEnabled}
+                  forcePause={!coachVoiceEnabled}
                 />
               )}
             </div>

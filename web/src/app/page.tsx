@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BorderBeam } from "border-beam";
 import {
   ArrowUp,
+  BarChart3,
   Check,
   ChevronDown,
   CornerDownLeft,
@@ -30,9 +31,19 @@ import { CreateScenarioModal } from "@/components/CreateScenarioModal";
 import { EnergyMeshCanvas } from "@/components/EnergyMeshCanvas";
 import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
 import { NegotiationFeed } from "@/components/NegotiationFeed";
+import { RatingsModal } from "@/components/RatingsModal";
 import { ReportCard } from "@/components/ReportCard";
 import { ScenarioSidebar } from "@/components/ScenarioSidebar";
 import { VoiceLoader } from "@/components/VoiceLoader";
+import {
+  clearProgress,
+  emptyProgress,
+  loadProgress,
+  recordMistakeProgress,
+  recordRoundProgress,
+  summarizeProgress,
+  type ProgressStore,
+} from "@/lib/progress";
 import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
 import type {
   CustomScenarioConfig,
@@ -70,6 +81,8 @@ export default function HomePage() {
   const [mock, setMock] = useState<boolean>(false);
   const [showMockToggle, setShowMockToggle] = useState<boolean>(false);
   const [downloadEnabled, setDownloadEnabled] = useState<boolean>(false);
+  const [v4ProConfigured, setV4ProConfigured] = useState<boolean>(false);
+  const [ratingsOpen, setRatingsOpen] = useState<boolean>(false);
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
@@ -94,11 +107,16 @@ export default function HomePage() {
   const [liveCoach, setLiveCoach] = useState<LiveCoachFeedback | null>(null);
   const [liveCoachAudioUrl, setLiveCoachAudioUrl] = useState<string | null>(null);
   const [sellerAudioDone, setSellerAudioDone] = useState(true);
+  const [sellerPlayKey, setSellerPlayKey] = useState(0);
+  const [coachPlayKey, setCoachPlayKey] = useState(0);
   const [coachSynthSpeaking, setCoachSynthSpeaking] = useState(false);
   const [pendingDraftText, setPendingDraftText] = useState<string | null>(null);
   const [pendingDirectAction, setPendingDirectAction] = useState<"accept" | "walk_away" | null>(
     null
   );
+  const [unranked, setUnranked] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [progressStore, setProgressStore] = useState<ProgressStore>(() => emptyProgress());
 
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -140,6 +158,10 @@ export default function HomePage() {
   useEffect(() => () => stopCoachSpeech(), [stopCoachSpeech]);
 
   useEffect(() => {
+    setProgressStore(loadProgress());
+  }, []);
+
+  useEffect(() => {
     if (
       coachVoiceEnabled &&
       sellerAudioDone &&
@@ -171,6 +193,7 @@ export default function HomePage() {
       setLiveCoachAudioUrl(null);
       setPendingDraftText(null);
       setPendingDirectAction(null);
+      setUnranked(false);
       setSellerAudioDone(true);
       setFeedbackSentTurns({});
       try {
@@ -193,6 +216,8 @@ export default function HomePage() {
         setSellerLine(data.seller_line);
         setAudioUrl(data.audio_url);
         setAudioWarning(data.audio_warning || null);
+        setSellerPlayKey((k) => k + 1);
+        setUnranked(Boolean(data.unranked));
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : "Failed to connect to backend");
       } finally {
@@ -223,6 +248,7 @@ export default function HomePage() {
         setMock(defaultMock);
         setShowMockToggle(!health.has_api_key || devMode);
         setDownloadEnabled(Boolean(health.download_enabled));
+        setV4ProConfigured(Boolean(health.v4_pro_configured));
         setScenarios(scenList);
         setInitialized(true);
 
@@ -338,6 +364,7 @@ export default function HomePage() {
     }
     try {
       setErrorMsg(null);
+      stopCoachSpeech();
       const rec = await startWavRecorder();
       recorderRef.current = rec;
       setRecordSeconds(0);
@@ -392,10 +419,14 @@ export default function HomePage() {
         return;
       }
       if (data.session_token) setSessionToken(data.session_token);
+      if (data.coach?.mistake_type && !options?.bypassCoach) {
+        setProgressStore(recordMistakeProgress(data.coach.mistake_type));
+      }
       if (data.intervened) {
         setSellerAudioDone(true);
         setLiveCoach(data.coach || null);
         setLiveCoachAudioUrl(data.coach_audio_url || null);
+        setCoachPlayKey((k) => k + 1);
         setPendingDraftText(text);
         setPendingDirectAction(directAction ?? null);
         if (!directAction) setTypedText(text);
@@ -404,21 +435,70 @@ export default function HomePage() {
       }
       setPendingDraftText(null);
       setPendingDirectAction(null);
+      setUnranked(Boolean(data.unranked));
       setGameState(data.state);
       setSellerLine(data.seller_line);
       setAudioUrl(data.audio_url);
       setAudioWarning(data.audio_warning || null);
+      setSellerPlayKey((k) => k + 1);
       setSellerAudioDone(!data.audio_url);
       setLiveCoach(data.coach || null);
       setLiveCoachAudioUrl(data.coach_audio_url || null);
+      setCoachPlayKey((k) => k + 1);
       setHistory(data.history || []);
       setReportCard(data.report_card || null);
+      if (data.report_card && activeScenario) {
+        setProgressStore(
+          recordRoundProgress({
+            id: sessionId,
+            scenarioId: activeScenario.id,
+            scenarioTitle: activeScenario.title,
+            score: data.report_card.score,
+            status: data.report_card.status,
+            unranked: Boolean(data.report_card.unranked || data.unranked),
+          })
+        );
+      }
       setTypedText("");
       setHeardText("");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "API request failed");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const retryLastTurn = async (suggestedLine?: string) => {
+    if (!sessionId || history.length === 0) return;
+    stopCoachSpeech();
+    setRetrying(true);
+    setErrorMsg(null);
+    setUncertainMsg(null);
+    try {
+      const res = await fetch(`/api/game/${sessionId}/retry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_token: sessionToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Could not rewind turn");
+      if (data.session_token) setSessionToken(data.session_token);
+      setGameState(data.state);
+      setSellerLine(data.seller_line);
+      setAudioUrl(data.audio_url ?? null);
+      setHistory(data.history || []);
+      setReportCard(null);
+      setUnranked(true);
+      setLiveCoach(null);
+      setLiveCoachAudioUrl(null);
+      setPendingDraftText(null);
+      setPendingDirectAction(null);
+      setHeardText("");
+      setTypedText(suggestedLine ?? "");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not retry turn");
+    } finally {
+      setRetrying(false);
     }
   };
 
@@ -503,6 +583,7 @@ export default function HomePage() {
     patience >= 60 ? "#10B981" : patience >= 30 ? "#F59E0B" : "#EF4444";
   const starters =
     activeScenario?.direction === "earn_more" ? EARN_MORE_STARTERS : PAY_LESS_STARTERS;
+  const progressSummary = summarizeProgress(progressStore);
 
   // Enforce one dominant active BorderBeam per viewport
   const passageBeamActive = busy || isSpeaking;
@@ -520,6 +601,11 @@ export default function HomePage() {
           setTargetInput(target ? String(target) : "");
           startRound({ custom: config, target, useMock: mock });
         }}
+      />
+      <RatingsModal
+        open={ratingsOpen}
+        v4ProConfigured={v4ProConfigured}
+        onClose={() => setRatingsOpen(false)}
       />
 
       {/* Full-Bleed Top Studio Header */}
@@ -578,6 +664,12 @@ export default function HomePage() {
                 <span className="font-mono-num text-[#9BA0AA]">
                   Turn {turn}/{maxTurns}
                 </span>
+                {unranked && (
+                  <>
+                    <span className="text-[#3A3F4C]">·</span>
+                    <span className="font-medium text-amber-300">Unranked</span>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -670,6 +762,15 @@ export default function HomePage() {
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Reset</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRatingsOpen(true)}
+              aria-label="Open voice ratings summary"
+              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-2.5 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-[#E8FF47]" />
+              <span className="hidden sm:inline">Ratings</span>
             </button>
             {downloadEnabled && (
               <button
@@ -774,6 +875,7 @@ export default function HomePage() {
             selectedId={selectedId}
             isCustomActive={Boolean(customConfig)}
             busy={busy}
+            progress={progressSummary}
             onSelect={(id) => {
               setCustomConfig(null);
               setFriendChallenge(null);
@@ -783,6 +885,7 @@ export default function HomePage() {
               startRound({ scenarioId: id, target: null, useMock: mock });
             }}
             onOpenCreate={() => setCreateOpen(true)}
+            onClearProgress={() => setProgressStore(clearProgress())}
           />
         </div>
 
@@ -976,6 +1079,8 @@ export default function HomePage() {
                   <AudioPlayer
                     src={audioUrl}
                     accent={moodTheme.accent}
+                    playKey={sellerPlayKey}
+                    forcePause={recording}
                     onPlayingChange={setIsSpeaking}
                     onEnded={() => setSellerAudioDone(true)}
                   />
@@ -1059,6 +1164,17 @@ export default function HomePage() {
                     >
                       {liveCoach.intervened ? "Use Suggestion" : "Use phrasing"}
                     </button>
+                    {!liveCoach.intervened && history.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={busy || retrying}
+                        onClick={() => retryLastTurn(liveCoach.say_instead)}
+                        className="flex items-center gap-1 rounded-lg bg-[#E8FF47] px-2.5 py-1 text-[11px] font-bold text-[#090A0D] transition hover:brightness-95 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {retrying ? "Rewinding..." : "Retry this turn"}
+                      </button>
+                    )}
                     {liveCoach.intervened && (
                       <button
                         type="button"
@@ -1092,7 +1208,9 @@ export default function HomePage() {
                   <AudioPlayer
                     src={liveCoachAudioUrl}
                     accent={liveCoach.intervened ? "#F59E0B" : "#38BDF8"}
-                    autoPlay={coachVoiceEnabled && sellerAudioDone}
+                    autoPlay={coachVoiceEnabled && sellerAudioDone && !recording}
+                    playKey={coachPlayKey}
+                    forcePause={!coachVoiceEnabled || recording}
                   />
                 )}
               </div>
@@ -1137,6 +1255,9 @@ export default function HomePage() {
                 report={reportCard}
                 history={history}
                 coachVoiceEnabled={coachVoiceEnabled}
+                canRetryLastTurn={history.length > 0}
+                retrying={retrying}
+                onRetryLastTurn={retryLastTurn}
                 onSaveScore={saveScore}
                 onPlayAgain={() =>
                   startRound({
