@@ -81,6 +81,8 @@ def _sign_session(session: dict) -> str:
         "pace_multiplier": session.get("pace_multiplier", 1.0),
         "coach_language": session.get("coach_language", "en-IN"),
         "backup_option": session.get("backup_option", ""),
+        "max_turns_override": session.get("max_turns_override"),
+        "opening_audio_digest": session.get("opening_audio_digest", ""),
         "state": session["state"],
         "opening": session["opening"],
         "game_counted": session["game_counted"],
@@ -160,6 +162,7 @@ class StartRequest(BaseModel):
     pace_multiplier: float = 1.0
     coach_language: str = "en-IN"
     backup_option: str = ""
+    max_turns_override: int | None = None
 
 
 class TurnRequest(BaseModel):
@@ -324,8 +327,13 @@ def _safe_speak(
 
 def _resolve_session_scenario(session: dict) -> dict:
     if session.get("custom_config"):
-        return create_custom_scenario(session["custom_config"])
-    return load_scenarios()[session["scenario_id"]]
+        scenario = dict(create_custom_scenario(session["custom_config"]))
+    else:
+        scenario = dict(load_scenarios()[session["scenario_id"]])
+    override = session.get("max_turns_override")
+    if override and 2 <= int(override) <= 12:
+        scenario["max_turns"] = int(override)
+    return scenario
 
 
 def _tip_for(state: dict, history: list[dict]) -> str:
@@ -347,6 +355,7 @@ def _build_report(
     unranked: bool = False,
     coach_language: str = "en-IN",
     backup_option: str = "",
+    opening_audio_digest: str = "",
 ) -> dict:
     base_score = money_score(scenario, state)
     politeness_values = [
@@ -373,6 +382,14 @@ def _build_report(
     takeaway = build_takeaway_card(scenario, state, target_price=target_price)
     skills = skill_scores(scenario, state, history)
     turn_review = annotate_history_turns(scenario, history)
+    deliveries = [h.get("delivery") for h in history if isinstance(h.get("delivery"), dict)]
+    wpm_values = [d["wpm"] for d in deliveries if d.get("wpm")]
+    speaking_summary = {
+        "spoken_turns": len(deliveries),
+        "avg_wpm": int(round(sum(wpm_values) / len(wpm_values))) if wpm_values else None,
+        "filler_count": sum(len(d.get("filler_words") or []) for d in deliveries),
+        "hesitation_count": sum(int(d.get("hesitation_count") or 0) for d in deliveries),
+    }
     return {
         "status": state["status"],
         "opening_price": int(scenario["opening_price"]),
@@ -387,6 +404,9 @@ def _build_report(
         "takeaway": takeaway,
         "skills": skills,
         "turn_review": turn_review,
+        "speaking_summary": speaking_summary,
+        "opening_line": scenario.get("opening_line", ""),
+        "opening_audio_digest": opening_audio_digest,
         "backup_option": backup_option.strip(),
         "concessions": list(state.get("concessions") or []),
         "unranked": bool(unranked),
@@ -455,6 +475,12 @@ def start_game(req: StartRequest) -> dict:
     speaker_override = req.speaker_override.strip() if req.speaker_override else None
     coach_lang = req.coach_language or "en-IN"
     backup_option = (req.backup_option or "").strip()[:160]
+    max_turns_override = (
+        max(2, min(12, int(req.max_turns_override))) if req.max_turns_override else None
+    )
+    if max_turns_override:
+        scenario = dict(scenario)
+        scenario["max_turns"] = max_turns_override
     state = create_state(scenario)
     opening_line = scenario["opening_line"]
     audio_url, audio_warning = _safe_speak(
@@ -466,6 +492,9 @@ def start_game(req: StartRequest) -> dict:
         pace_multiplier=pace_mult,
         speaker_override=speaker_override,
     )
+    opening_audio_digest = (
+        audio_url.rsplit("/", 1)[-1] if audio_url and audio_url.startswith("/api/audio/") else ""
+    )
 
     session_id = uuid.uuid4().hex
     session_data = {
@@ -476,6 +505,8 @@ def start_game(req: StartRequest) -> dict:
         "pace_multiplier": pace_mult,
         "coach_language": coach_lang,
         "backup_option": backup_option,
+        "max_turns_override": max_turns_override,
+        "opening_audio_digest": opening_audio_digest,
         "state": state,
         "history": [],
         "opening": opening_line,
@@ -710,11 +741,13 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                 "seller_line": line,
                 "audio_url": audio_url,
                 "audio_digest": audio_digest,
+                "delivery": speaking_feedback,
             })
             session["state"] = next_state
             session["opening"] = line
             session["revision"] = int(session.get("revision", 0)) + 1
             unranked = bool(session.get("unranked", False))
+            opening_audio_digest = str(session.get("opening_audio_digest") or "")
             history_copy = list(session["history"])
 
         # The coach calls 105B, so build the report without holding the shared lock.
@@ -730,6 +763,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                     unranked=unranked,
                     coach_language=coach_lang,
                     backup_option=backup_option,
+                    opening_audio_digest=opening_audio_digest,
                 )
             except CreditLimitError:
                 # The turn is already played; fall back to the built-in coach text.
@@ -742,6 +776,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                     unranked=unranked,
                     coach_language=coach_lang,
                     backup_option=backup_option,
+                    opening_audio_digest=opening_audio_digest,
                 )
 
         with _SESSIONS_LOCK:

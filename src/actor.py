@@ -367,6 +367,18 @@ def write_line(
     return line
 
 
+_COACH_PREFIXES = {
+    "hi-IN": ("रुकिये!", "इसकी जगह बोलें:", "अगली बार बोलें:"),
+    "ta-IN": ("நிறுத்துங்கள்!", "இதற்குப் பதில் சொல்லுங்கள்:", "அடுத்த முறை முயற்சிக்கவும்:"),
+    "te-IN": ("ఆగండి!", "దీనికి బదులుగా ఇలా చెప్పండి:", "తరువాతసారి ఇలా ప్రయత్నించండి:"),
+    "kn-IN": ("ನಿಲ್ಲಿಸಿ!", "ಇದಕ್ಕೆ ಬದಲಾಗಿ ಹೀಗೆ ಹೇಳಿ:", "ಮುಂದಿನ ಬಾರಿ ಹೀಗೆ ಪ್ರಯತ್ನಿಸಿ:"),
+    "bn-IN": ("থামুন!", "এর বদলে বলুন:", "পরের বার বলুন:"),
+    "mr-IN": ("थांबा!", "त्याऐवजी असे बोला:", "पुढच्या वेळी असे बोला:"),
+    "gu-IN": ("રોકાઓ!", "આની જગ્યાએ બોલો:", "આગલી વખતે બોલો:"),
+    "pa-IN": ("ਰੁਕੋ!", "ਇਸ ਦੀ ਥਾਂ ਕਹੋ:", "ਅਗਲੀ ਵਾਰ ਕਹੋ:"),
+}
+
+
 def coach_mistake(
     scenario: Mapping,
     prev_state: Mapping,
@@ -469,11 +481,13 @@ def coach_mistake(
         else:
             say_instead = f"If I add more with {item}, could we close at ₹{next_anchor:,}?"
 
-    if language_code == "hi-IN":
+    prefixes = _COACH_PREFIXES.get(language_code)
+    if prefixes:
+        hold, try_now, next_try = prefixes
         spoken_text = (
-            f"रुकिये! {why_weak} इसकी जगह बोलें: {say_instead}"
+            f"{hold} {why_weak} {try_now} {say_instead}"
             if intervening
-            else f"{why_weak} अगली बार बोलें: {say_instead}"
+            else f"{why_weak} {next_try} {say_instead}"
         )
     else:
         spoken_text = (
@@ -777,13 +791,62 @@ def get_turn_hint(scenario: dict, state: dict, history: list[dict], mock: bool =
     else:
         sample = f"If I add more today, can we close {item} at ₹{next_price:,}?"
 
-    return {
+    fallback = {
         "tip": tip,
         "suggested_reason": unused_reason,
         "suggested_term": suggested_term,
         "suggested_offer": next_price,
         "sample_line": sample,
     }
+    if mock:
+        return fallback
+
+    try:
+        credits = estimate_credits(llm_calls=1)
+        ensure_credit_limit(credits)
+        client = get_client()
+        response = retry_api(
+            client.chat.completions_v2,
+            model="sarvam-105b-conversations",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a negotiation tactician. Return JSON only: "
+                        '{"tip": "short 1-sentence advice", "sample_line": "1 natural line referencing the suggested offer and reason/term"}. '
+                        "Never reveal or mention any secret limit."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Item: {item} ({scenario.get('direction')}). Current price: {cur_price}. "
+                        f"Patience: {state.get('patience')}%. Active trick: {trick or 'none'}. "
+                        f"Suggested anchor: {next_price}. Suggested reason: {unused_reason}. "
+                        f"Suggested non-price perk: {suggested_term or 'none'}."
+                    ),
+                },
+            ],
+            temperature=0.35,
+            max_tokens=120,
+        )
+        log_cost({
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "use": "chat:sarvam-105b-hint",
+            "estimated_credits": credits,
+        })
+        payload = json.loads(_strip_code_fences(response.choices[0].message.content))
+        return {
+            "tip": str(payload.get("tip") or tip),
+            "suggested_reason": unused_reason,
+            "suggested_term": suggested_term,
+            "suggested_offer": next_price,
+            "sample_line": str(payload.get("sample_line") or sample),
+        }
+    except CreditLimitError:
+        raise
+    except Exception:
+        return fallback
 
 
 def annotate_history_turns(scenario: dict, history: list[dict]) -> list[dict]:

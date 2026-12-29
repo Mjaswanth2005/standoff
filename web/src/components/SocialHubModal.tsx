@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Award, BarChart3, Calendar, CheckCircle2, Flame, RefreshCw, Trophy, X } from "lucide-react";
+import Link from "next/link";
+import { Award, BarChart3, Calendar, CheckCircle2, ExternalLink, Flame, RefreshCw, Trophy, X } from "lucide-react";
 import { BADGE_META, type ProgressSummary } from "@/lib/progress";
 import type { DailyChallengeInfo, LeaderboardEntry, Scenario } from "@/lib/types";
 import type { RatingsSummary } from "./RatingsModal";
@@ -140,8 +141,16 @@ export function SocialHubModal({
 
         {tab === "leaderboard" && (
           <div className="mt-4 space-y-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[#9BA0AA]">Ranked scores (retried rounds excluded)</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <span className="text-[#9BA0AA]">Ranked scores (retried rounds excluded)</span>
+                <Link
+                  href="/leaderboard"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#272A33] bg-[#090A0D] px-2 py-1 text-[11px] font-semibold text-[#E8FF47] hover:border-[#E8FF47]"
+                >
+                  Full Page <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
               <select
                 value={filterScenario}
                 onChange={(e) => setFilterScenario(e.target.value)}

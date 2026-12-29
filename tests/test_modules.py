@@ -775,6 +775,26 @@ def test_api_daily_leaderboard_hint_describe_and_turn_review(tmp_path, monkeypat
     assert set(report["skills"].keys()) == {"opening", "reasons", "tone", "walking_away"}
     assert len(report["turn_review"]) == 2
     assert report["backup_option"] == "Walk to nearby boutique"
+    assert report["speaking_summary"]["spoken_turns"] == 1
+    assert report["speaking_summary"]["avg_wpm"] > 0
+    assert report["opening_line"]
+
+    # Drill mode honors max_turns_override=3
+    drill = api_client.post(
+        "/api/game/start",
+        json={"scenario_id": "scooter", "mock": True, "max_turns_override": 3},
+    ).json()
+    assert drill["scenario"]["max_turns"] == 3
+
+    # Localized coach prefixes work across Indian languages
+    cm = actor.coach_mistake(
+        load_scenarios()["scooter"],
+        {"price": 2400, "patience": 100, "turn": 0, "used_reasons": []},
+        {"price": 2400, "patience": 95, "turn": 1, "used_reasons": [], "offer": 2200, "status": "playing"},
+        {"offer": 2200},
+        language_code="ta-IN",
+    )
+    assert cm and "நிறுத்துங்கள்" not in cm["spoken_text"] and "அடுத்த முறை" in cm["spoken_text"]
 
     api_client.post(
         "/api/score",

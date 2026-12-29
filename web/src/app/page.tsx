@@ -223,6 +223,7 @@ export default function HomePage() {
       custom?: CustomScenarioConfig | null;
       target?: number | null;
       useMock: boolean;
+      maxTurnsOverride?: number | null;
     }) => {
       stopCoachSpeech();
       setBusy(true);
@@ -257,6 +258,7 @@ export default function HomePage() {
             pace_multiplier: paceMultiplier,
             coach_language: coachLanguage,
             backup_option: backupOption,
+            max_turns_override: opts.maxTurnsOverride ?? null,
           }),
         });
         const data = await res.json();
@@ -354,7 +356,7 @@ export default function HomePage() {
     };
   }, [startRound]);
 
-  const stopAndTranscribe = useCallback(async () => {
+  const stopAndTranscribe = useCallback(async (autoSubmit = false) => {
     const rec = recorderRef.current;
     recorderRef.current = null;
     setRecording(false);
@@ -376,13 +378,18 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Transcription failed");
+      const spokenText = String(data.transcript || "").trim();
       setTypedText("");
-      setHeardText(data.transcript || "");
+      setHeardText(spokenText);
+      if (autoSubmit && spokenText) {
+        await submitTurn({ textOverride: spokenText });
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Microphone error");
     } finally {
       setBusy(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -428,7 +435,7 @@ export default function HomePage() {
         handsFreeMode
           ? {
               onSilenceDetected: () => {
-                void stopAndTranscribe();
+                void stopAndTranscribe(true);
               },
             }
           : undefined
@@ -723,14 +730,24 @@ export default function HomePage() {
   };
 
   const startMistakeDrill = (mistakeType: string) => {
+    const drillScenarioMap: Record<string, string> = {
+      accepted_opening: "scooter",
+      no_reason: "vegetable_market",
+      repeated_reason: "tailor",
+      rude: "auto_fare",
+      extreme_offer: "used_phone",
+      fatal_walk_away: "market_jacket",
+      stalled_turn: "scooter",
+    };
+    const scenarioId = drillScenarioMap[mistakeType] ?? "scooter";
     setCustomConfig(null);
     setFriendChallenge(null);
     setIsDailyRound(false);
     setActiveDrill(mistakeType);
-    setSelectedId("scooter");
+    setSelectedId(scenarioId);
     setTargetPrice(null);
     setTargetInput("");
-    void startRound({ scenarioId: "scooter", target: null, useMock: mock });
+    void startRound({ scenarioId, target: null, useMock: mock, maxTurnsOverride: 3 });
   };
 
   // Enforce one dominant active BorderBeam per viewport
@@ -1070,6 +1087,14 @@ export default function HomePage() {
           </div>
           <button
             type="button"
+            disabled={busy || !dailyChallenge}
+            onClick={startDailyChallengeRound}
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-[#E8FF47]/45 bg-[#12141A] px-2.5 py-2 text-xs font-semibold text-[#E8FF47]"
+          >
+            Daily
+          </button>
+          <button
+            type="button"
             disabled={busy}
             onClick={() => setCreateOpen(true)}
             className="flex shrink-0 items-center gap-1 rounded-lg bg-[#E8FF47] px-3 py-2 text-xs font-bold text-[#090A0D]"
@@ -1241,37 +1266,59 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* Inline Target Price Bar */}
+                {/* Inline Target Price & Plan B (BATNA) Bar */}
                 {turn === 0 && gameState.status === "playing" && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const parsed = Number(targetInput);
-                      setTargetPrice(parsed > 0 ? parsed : null);
-                    }}
-                    className="mt-4 flex items-center gap-2 border-t border-[#1C1E24] pt-3 text-xs"
-                  >
-                    <Target className="h-3.5 w-3.5 shrink-0 text-[#E8FF47]" />
-                    <input
-                      type="number"
-                      min={1}
-                      value={targetInput}
-                      onChange={(e) => setTargetInput(e.target.value)}
-                      onBlur={() => {
+                  <div className="mt-4 space-y-2 border-t border-[#1C1E24] pt-3 text-xs">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
                         const parsed = Number(targetInput);
                         setTargetPrice(parsed > 0 ? parsed : null);
                       }}
-                      placeholder="Target ₹ (optional)"
-                      className="font-mono-num w-full bg-transparent text-xs text-[#F5F5F2] placeholder:text-[#6D727D] outline-none focus:outline-none focus-visible:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="shrink-0 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-xs font-medium text-[#D4D6DC] hover:text-white"
+                      className="flex items-center gap-2"
                     >
-                      {targetPrice ? "Update" : "Set"}
-                    </button>
-                  </form>
+                      <Target className="h-3.5 w-3.5 shrink-0 text-[#E8FF47]" />
+                      <input
+                        type="number"
+                        min={1}
+                        value={targetInput}
+                        onChange={(e) => setTargetInput(e.target.value)}
+                        onBlur={() => {
+                          const parsed = Number(targetInput);
+                          setTargetPrice(parsed > 0 ? parsed : null);
+                        }}
+                        placeholder="Target ₹ (optional)"
+                        className="font-mono-num w-full bg-transparent text-xs text-[#F5F5F2] placeholder:text-[#6D727D] outline-none focus:outline-none focus-visible:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="shrink-0 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-xs font-medium text-[#D4D6DC] hover:text-white"
+                      >
+                        {targetPrice ? "Update" : "Set"}
+                      </button>
+                    </form>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={160}
+                        value={backupOption}
+                        onChange={(e) => setBackupOption(e.target.value)}
+                        placeholder="Backup option / Plan B before starting (e.g. walk to nearby shop)"
+                        className="w-full rounded-lg border border-[#1C1E24] bg-[#090A0D]/70 px-2.5 py-1 text-[11px] text-[#F5F5F2] placeholder:text-[#6D727D] focus:border-[#E8FF47] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setToolkitTab("tactics");
+                          setToolkitOpen(true);
+                        }}
+                        className="shrink-0 rounded-lg border border-[#272A33] bg-[#090A0D] px-2.5 py-1 text-[11px] font-semibold text-[#E8FF47] hover:border-[#E8FF47]"
+                      >
+                        Tactic Cards
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {turn > 0 && targetPrice && (
                   <div className="mt-3 flex items-center gap-1.5 border-t border-[#1C1E24] pt-3 font-mono-num text-xs text-[#E8FF47]">

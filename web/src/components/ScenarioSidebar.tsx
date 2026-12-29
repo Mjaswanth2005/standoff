@@ -183,7 +183,7 @@ export function ScenarioSidebar({
                 <Bookmark className="h-3 w-3" />
                 Saved Custom ({progress.savedScenarios.length})
               </div>
-              {progress.savedScenarios.slice(0, 3).map((item) => (
+              {progress.savedScenarios.map((item) => (
                 <button
                   key={item.id}
                   type="button"

@@ -163,6 +163,14 @@ export interface ReportCard {
   takeaway?: TakeawayCard | null;
   skills?: SkillScores;
   turn_review?: TurnReviewItem[];
+  speaking_summary?: {
+    spoken_turns: number;
+    avg_wpm: number | null;
+    filler_count: number;
+    hesitation_count: number;
+  };
+  opening_line?: string;
+  opening_audio_digest?: string;
   backup_option?: string;
   concessions?: string[];
   unranked?: boolean;
