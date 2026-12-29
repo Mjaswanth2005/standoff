@@ -9,6 +9,9 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@fontsource/bricolage-grotesque": "^6.0.2",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "@fontsource/manrope": "^6.0.0",
     "border-beam": "^1.4.1",
     "lucide-react": "^0.511.0",
     "next": "^15.3.0",

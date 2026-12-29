@@ -15,7 +15,7 @@ html,
 body {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
-  font-family: var(--font-manrope), system-ui, -apple-system, sans-serif;
+  font-family: "Manrope", system-ui, -apple-system, sans-serif;
   caret-color: var(--accent-lime);
   -webkit-font-smoothing: antialiased;
 }
@@ -33,12 +33,12 @@ body {
 }
 
 .font-display {
-  font-family: var(--font-bricolage), var(--font-manrope), system-ui, sans-serif;
+  font-family: "Bricolage Grotesque", "Manrope", system-ui, sans-serif;
   letter-spacing: -0.025em;
 }
 
 .font-mono-num {
-  font-family: var(--font-jetbrains-mono), monospace;
+  font-family: "JetBrains Mono", monospace;
   font-variant-numeric: tabular-nums;
 }
 
