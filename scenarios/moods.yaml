@@ -19,3 +19,7 @@ pleased:
   pace: 1.05
   pitch: 0.08
   temperature: 0.30
+coach:
+  pace: 0.96
+  pitch: 0.0
+  temperature: 0.65

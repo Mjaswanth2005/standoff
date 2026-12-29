@@ -214,18 +214,6 @@ export default function HomePage() {
     setProgressStore(loadProgress());
   }, []);
 
-  useEffect(() => {
-    if (
-      coachVoiceEnabled &&
-      sellerAudioDone &&
-      liveCoach &&
-      !liveCoachAudioUrl &&
-      gameState?.status === "playing"
-    ) {
-      speakWithSynth(liveCoach.spoken_text);
-    }
-  }, [coachVoiceEnabled, sellerAudioDone, liveCoach, liveCoachAudioUrl, gameState?.status, speakWithSynth]);
-
   const startRound = useCallback(
     async (opts: {
       scenarioId?: string;

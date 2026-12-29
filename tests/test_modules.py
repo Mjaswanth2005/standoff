@@ -462,12 +462,12 @@ def test_coach_speaker_contrasts_and_respects_allow_pro_override(monkeypatch, tm
     monkeypatch.setattr(voice, "get_client", lambda: SimpleNamespace(text_to_speech=SimpleNamespace(convert=lambda **kw: None)))
     monkeypatch.setattr(voice, "speech_cache_path", lambda *args: tmp_path / "coach.mp3")
 
-    assert voice.coach_speaker_for({"speaker": "shubh_hi_customer", "seller_gender": "male"}) == "ishita_en_customer"
-    assert voice.coach_speaker_for({"speaker": "ishita_en_customer", "seller_gender": "female"}) == "dev_en_conversational"
+    assert voice.coach_speaker_for({"speaker": "shubh_hi_customer", "seller_gender": "male"}) == "roopa_en_conversational"
+    assert voice.coach_speaker_for({"speaker": "roopa_en_conversational", "seller_gender": "female"}) == "dev_en_conversational"
 
-    out = voice.speak("Try a concrete reason.", "friendly", "ishita_en_customer", language_code="en-IN", allow_pro_speaker=False)
+    out = voice.speak("Try a concrete reason.", "coach", "roopa_en_conversational", language_code="en-IN", allow_pro_speaker=False)
     assert out.exists()
-    assert seen["speaker"] == "ishita_en_customer"
+    assert seen["speaker"] == "roopa_en_conversational"
 
 
 def test_api_turn_returns_voice_coach_on_mistake(tmp_path, monkeypatch):
@@ -699,9 +699,9 @@ def test_term_detection_speech_delivery_hint_and_describe_scenario():
 def test_voice_pace_clamping_and_coach_languages(tmp_path, monkeypatch):
     from src import voice
 
-    assert voice.coach_speaker_for({"seller_gender": "male"}, "hi-IN") == "aparna_hi_customer"
-    assert voice.coach_speaker_for({"seller_gender": "female"}, "hi-IN") == "shubh_hi_customer"
-    assert voice.coach_speaker_for({"seller_gender": "male"}, "ta-IN") == "aravind_ta_ads"
+    assert voice.coach_speaker_for({"seller_gender": "male"}, "hi-IN") == "simran_enhi_companion"
+    assert voice.coach_speaker_for({"seller_gender": "female"}, "hi-IN") == "shubh_enhi_companion"
+    assert voice.coach_speaker_for({"seller_gender": "male"}, "ta-IN") == "vijay_ta_narration"
 
     captured = {}
 

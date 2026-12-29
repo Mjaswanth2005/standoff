@@ -335,6 +335,15 @@ def _next_player_game_number(nickname: str) -> int:
         return existing + 1
 
 
+def _tts_friendly(text: str, language_code: str = "en-IN") -> str:
+    cleaned = re.sub(
+        r"₹\s*([0-9][0-9,]*)",
+        lambda m: f"{m.group(1).replace(',', '')} {'रुपये' if language_code == 'hi-IN' else 'rupees'}",
+        text,
+    )
+    return cleaned.replace("—", ", ").replace("  ", " ").strip()
+
+
 def _safe_speak(
     text: str,
     mood: str,
@@ -411,10 +420,13 @@ def _build_report(
         c_lang = coach.get("language_code") or coach_language or "en-IN"
         prefixes = _COACH_PREFIXES.get(c_lang)
         next_try = prefixes[2] if prefixes else "Next time try:"
-        coach_spoken = f"{coach['why_weak']} {next_try} {coach['say_instead']}"
+        coach_spoken = _tts_friendly(
+            f"{coach['why_weak']} {next_try} {coach['say_instead']}",
+            c_lang,
+        )
         coach_audio_url, _ = _safe_speak(
             coach_spoken,
-            "friendly",
+            "coach",
             coach_speaker_for(scenario, c_lang),
             mock,
             language_code=c_lang,
@@ -462,7 +474,8 @@ def health() -> dict:
         "has_api_key": bool(os.getenv("SARVAM_API_KEY")),
         "v4_pro_configured": bool(os.getenv("BULBUL_PRO_MODEL")),
         "upstash_configured": bool(
-            os.getenv("UPSTASH_REDIS_REST_URL") and os.getenv("UPSTASH_REDIS_REST_TOKEN")
+            (os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL"))
+            and (os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN"))
         ),
         "download_enabled": bool(os.getenv("DOWNLOAD_PASSWORD")),
         "games_today": _read_daily_count(),
@@ -717,9 +730,9 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
         # Mid-conversation Coach intervention pauses before the seller hears the mistake
         # or spends LLM/TTS turn credits; state, patience, turn, and history stay intact.
         if req.intervene_on_mistake and live_coach is not None:
-            coach_audio_url, _ = _safe_speak(
-                live_coach["spoken_text"],
-                "friendly",
+            coach_audio_url, coach_warning = _safe_speak(
+                _tts_friendly(live_coach["spoken_text"], coach_lang),
+                "coach",
                 coach_speaker_for(scenario, coach_lang),
                 req.mock,
                 language_code=coach_lang,
@@ -746,6 +759,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                     and live_coach["mistake_type"] in ("fatal_walk_away", "accepted_opening"),
                 },
                 "coach_audio_url": coach_audio_url,
+                "coach_audio_warning": coach_warning,
                 "move": move,
                 "history": history_copy,
                 "report_card": None,
@@ -768,10 +782,11 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             speaker_override=speaker_override,
         )
         coach_audio_url = None
+        coach_audio_warning = None
         if live_coach is not None and next_state["status"] == "playing":
-            coach_audio_url, _ = _safe_speak(
-                live_coach["spoken_text"],
-                "friendly",
+            coach_audio_url, coach_audio_warning = _safe_speak(
+                _tts_friendly(live_coach["spoken_text"], coach_lang),
+                "coach",
                 coach_speaker_for(scenario, coach_lang),
                 req.mock,
                 language_code=coach_lang,
@@ -848,6 +863,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             "speaking_feedback": speaking_feedback,
             "coach": live_coach,
             "coach_audio_url": coach_audio_url,
+            "coach_audio_warning": coach_audio_warning,
             "move": move,
             "history": history_copy,
             "report_card": report_card,
@@ -1046,7 +1062,8 @@ def public_leaderboard(scenario: str = "", limit: int = 30) -> dict:
     return {
         "total": len(entries),
         "upstash_configured": bool(
-            os.getenv("UPSTASH_REDIS_REST_URL") and os.getenv("UPSTASH_REDIS_REST_TOKEN")
+            (os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL"))
+            and (os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN"))
         ),
         "entries": entries[:cap],
     }

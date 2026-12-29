@@ -59,8 +59,8 @@ def estimate_credits(text: str | None = None, audio_seconds: float = 0, llm_call
 
 
 def _upstash_cmd(args: list[str | int | float]):
-    url = os.getenv("UPSTASH_REDIS_REST_URL")
-    token = os.getenv("UPSTASH_REDIS_REST_TOKEN")
+    url = os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL")
+    token = os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN")
     if not url or not token:
         return None
     try:
