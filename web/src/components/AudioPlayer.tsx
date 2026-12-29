@@ -12,6 +12,7 @@ export function AudioPlayer({
   forcePause = false,
   onPlayingChange,
   onEnded,
+  onError,
 }: {
   src: string | null;
   accent: string;
@@ -20,6 +21,7 @@ export function AudioPlayer({
   forcePause?: boolean;
   onPlayingChange?: (playing: boolean) => void;
   onEnded?: () => void;
+  onError?: () => void;
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const onEndedRef = useRef(onEnded);
@@ -86,6 +88,10 @@ export function AudioPlayer({
         onEnded={() => {
           setPlaying(false);
           onEndedRef.current?.();
+        }}
+        onError={() => {
+          setPlaying(false);
+          onError?.();
         }}
       />
       <button

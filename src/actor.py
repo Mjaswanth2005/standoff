@@ -191,9 +191,31 @@ REASON_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 TERM_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("warranty", ("warranty", "guarantee", "service cover", "replacement cover")),
     ("delivery", ("free delivery", "home delivery", "delivery", "shipping", "pickup")),
-    ("bonus", ("joining bonus", "sign-on", "signing bonus", "relocation", "perk", "stipend")),
-    ("accessories", ("helmet", "cover", "case", "charger", "bag", "cable", "accessories", "dhaniya", "mirchi")),
+    ("bonus", ("joining bonus", "sign-on", "signing bonus", "relocation", "stipend")),
+    ("accessories", (
+        "phone case", "back cover", "screen cover", "screen guard",
+        "free helmet", "with helmet", "free charger", "with charger",
+        "free bag", "free cable", "accessories", "dhaniya", "mirchi",
+    )),
 )
+
+_NEGATION_RE = re.compile(
+    r"(?:\bno\b|\bnot\b|\bdon't\b|\bdo not\b|\bdont\b|\bwithout\b|\bskip\b|\bavoid\b|\bneither\b|\bnever\b|\bnahi\b|\bmat\b)"
+)
+
+
+def extract_safe_term(text: str) -> str | None:
+    lowered = text.lower()
+    for term, words in TERM_KEYWORDS:
+        for word in words:
+            idx = lowered.find(word)
+            if idx == -1:
+                continue
+            prefix = lowered[max(0, idx - 28):idx]
+            if _NEGATION_RE.search(prefix):
+                continue
+            return term
+    return None
 
 
 def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -> dict:
@@ -210,14 +232,7 @@ def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -
         ),
         None,
     )
-    detected_term = next(
-        (
-            term
-            for term, words in TERM_KEYWORDS
-            if any(word in lowered for word in words)
-        ),
-        None,
-    )
+    detected_term = extract_safe_term(text)
     return {
         "offer": offer,
         "reason": detected_reason,
@@ -379,6 +394,98 @@ _COACH_PREFIXES = {
 }
 
 
+_COACH_LOCALIZED_MISTAKES = {
+    "hi-IN": {
+        "accepted_opening": "आपने बिना मोलभाव किए पहली ही कीमत मान ली।",
+        "rude": "कठोर या गलत भाषा से सामने वाले का धैर्य 30 अंक गिर जाता है।",
+        "extreme_offer": "बहुत कम या अवास्तविक दाम बोलने से सामने वाला नाराज़ हो जाता है।",
+        "fatal_walk_away": "कम धैर्य में दोबारा जाने की बात कहने से डील टूट जाती है।",
+        "repeated_reason": "एक ही कारण दोहराने से छूट नहीं मिलती, धैर्य कम होता है।",
+        "no_reason": "बिना किसी कारण के दाम बोलने पर कम छूट मिलती है और धैर्य घटता है।",
+        "stalled_turn": "सिर्फ कीमत दोहराने से बात आगे नहीं बढ़ती, एक कारण और नया दाम बताएं।",
+        "say_buy": "दूसरी दुकान पर {item} कम में मिल रहा है, कृपया ₹{price} में पक्का कीजिये।",
+        "say_earn": "{item} के market rate और मेरे काम के हिसाब से ₹{price} सही रहेगा।",
+    },
+    "ta-IN": {
+        "accepted_opening": "நீங்கள் பேரம் பேசாமல் முதல் விலையையே ஒப்புக்கொண்டீர்கள்.",
+        "rude": "கடுமையான வார்த்தைகள் விற்பனையாளர் பொறுமையை குறைக்கும்.",
+        "extreme_offer": "மிகக் குறைந்த விலை கேட்டதால் விற்பனையாளர் எரிச்சலடைகிறார்.",
+        "fatal_walk_away": "மீண்டும் வெளியேறுவதாகச் சொன்னதால் ஒப்பந்தம் முடிந்துவிடும்.",
+        "repeated_reason": "ஒரே காரணத்தை மீண்டும் சொல்லாமல் புதிய காரணம் கூறுங்கள்.",
+        "no_reason": "காரணம் இல்லாமல் விலை கேட்டால் தள்ளுபடி குறையும்.",
+        "stalled_turn": "தெளிவான காரணத்துடன் புதிய விலையைச் சொல்லுங்கள்.",
+        "say_buy": "மற்ற இடத்தில் {item} குறைவாக உள்ளது, ₹{price}க்கு முடியுமா?",
+        "say_earn": "{item} சந்தை மதிப்பிற்கு ₹{price} நியாயமாக இருக்கும்.",
+    },
+    "te-IN": {
+        "accepted_opening": "మీరు బేరం ఆడకుండా మొదటి ధరకే ఒప్పుకున్నారు.",
+        "rude": "కఠినమైన మాటలు అవతలి వారి సహనాన్ని తగ్గిస్తాయి.",
+        "extreme_offer": "చాలా తక్కువ ధర అడగడం వల్ల డీల్ ఆగిపోతుంది.",
+        "fatal_walk_away": "రెండోసారి వెళ్లిపోతానని చెబితే డీల్ రద్దవుతుంది.",
+        "repeated_reason": "అదే కారణాన్ని మళ్లీ చెప్పకండి, కొత్త కారణం చెప్పండి.",
+        "no_reason": "కారణం లేకుండా ధర అడిగితే తక్కువ డిస్కౌంట్ వస్తుంది.",
+        "stalled_turn": "స్పష్టమైన కారణంతో కొత్త ధర చెప్పండి.",
+        "say_buy": "మరో షాప్‌లో {item} తక్కువకు ఉంది, ₹{price}కి ఇస్తారా?",
+        "say_earn": "{item} మార్కెట్ రేటు ప్రకారం ₹{price} సరైనది.",
+    },
+    "kn-IN": {
+        "accepted_opening": "ನೀವು ಚೌಕಾಸಿ ಮಾಡದೆ ಮೊದಲ ಬೆಲೆಯನ್ನೇ ಒಪ್ಪಿಕೊಂಡಿರಿ.",
+        "rude": "ಕಠಿಣ ಮಾತುಗಳಿಂದ ತಾಳ್ಮೆ ಕಡಿಮೆಯಾಗುತ್ತದೆ.",
+        "extreme_offer": "ತುಂಬಾ ಕಡಿಮೆ ಬೆಲೆ ಕೇಳಿದರೆ ಒಪ್ಪಂದ ಮುಂದುವರಿಯುವುದಿಲ್ಲ.",
+        "fatal_walk_away": "ಎರಡನೇ ಬಾರಿ ಹೊರಡುತ್ತೇನೆ ಎಂದರೆ ಡೀಲ್ ಮುಗಿಯುತ್ತದೆ.",
+        "repeated_reason": "ಒಂದೇ ಕಾರಣವನ್ನು ಮತ್ತೆ ಹೇಳಬೇಡಿ, ಹೊಸ ಕಾರಣ ನೀಡಿ.",
+        "no_reason": "ಕಾರಣವಿಲ್ಲದೆ ಬೆಲೆ ಕೇಳಿದರೆ ರಿಯಾಯಿತಿ ಕಡಿಮೆಯಾಗುತ್ತದೆ.",
+        "stalled_turn": "ಸರಿಯಾದ ಕಾರಣದೊಂದಿಗೆ ಹೊಸ ಬೆಲೆ ಹೇಳಿ.",
+        "say_buy": "ಬೇರೆ ಕಡೆ {item} ಕಡಿಮೆ ಬೆಲೆಗೆ ಇದೆ, ₹{price}ಗೆ ಮಾಡಿಕೊಡಿ.",
+        "say_earn": "{item} ಮಾರುಕಟ್ಟೆ ದರದಂತೆ ₹{price} ನ್ಯಾಯವಾಗಿದೆ.",
+    },
+    "bn-IN": {
+        "accepted_opening": "আপনি দরদাম না করেই প্রথম দামে রাজি হয়ে গেছেন।",
+        "rude": "কঠোর কথায় বিক্রেতার ধৈর্য কমে যায়।",
+        "extreme_offer": "অতিরিক্ত কম দাম বলায় আলোচনা আটকে যাচ্ছে।",
+        "fatal_walk_away": "দ্বিতীয়বার চলে যাওয়ার কথা বললে ডিল ভেঙে যায়।",
+        "repeated_reason": "একই কারণ বারবার বলবেন না, নতুন যুক্তি দিন।",
+        "no_reason": "কোনো কারণ ছাড়া দাম বললে ছাড় কম পাওয়া যায়।",
+        "stalled_turn": "স্পষ্ট কারণসহ নতুন দাম বলুন।",
+        "say_buy": "অন্য দোকানে {item} কম দামে পাওয়া যাচ্ছে, ₹{price}-এ দিন।",
+        "say_earn": "{item}-এর বাজার দর অনুযায়ী ₹{price} ন্যায্য।",
+    },
+    "mr-IN": {
+        "accepted_opening": "तुम्ही घासाघीस न करता पहिलीच किंमत मान्य केली.",
+        "rude": "कठोर शब्दांमुळे समोरच्याचा संयम कमी होतो.",
+        "extreme_offer": "खूप कमी किंमत मागितल्यामुळे समोरचा नाराज होतो.",
+        "fatal_walk_away": "पुन्हा निघून जाण्याची भाषा केल्यास व्यवहार तुटतो.",
+        "repeated_reason": "तेच कारण पुन्हा सांगू नका, नवीन कारण द्या.",
+        "no_reason": "कारणाशिवाय किंमत मागितल्यास सवलत कमी मिळते.",
+        "stalled_turn": "योग्य कारणासह नवीन किंमत सांगा.",
+        "say_buy": "दुसऱ्या दुकानात {item} कमी किमतीत आहे, कृपया ₹{price} मध्ये द्या.",
+        "say_earn": "{item} च्या बाजारभावानुसार ₹{price} योग्य आहेत.",
+    },
+    "gu-IN": {
+        "accepted_opening": "તમે ભાવતાલ કર્યા વગર પહેલી જ કિંમત સ્વીકારી લીધી.",
+        "rude": "કઠોર શબ્દોથી સામેવાળાની ધીરજ ઘટે છે.",
+        "extreme_offer": "બહુ ઓછો ભાવ માંગવાથી વાત અટકી જાય છે.",
+        "fatal_walk_away": "બીજી વાર જવાની વાત કરવાથી સોદો તૂટી જાય છે.",
+        "repeated_reason": "એક જ કારણ ફરી ન કહો, નવું કારણ આપો.",
+        "no_reason": "કારણ વગર ભાવ બોલવાથી ઓછી છૂટ મળે છે.",
+        "stalled_turn": "સ્પષ્ટ કારણ સાથે નવો ભાવ બોલો.",
+        "say_buy": "બીજી દુકાને {item} ઓછા ભાવે મળે છે, ₹{price}માં આપો.",
+        "say_earn": "{item} ના બજાર ભાવ મુજબ ₹{price} યોગ્ય છે.",
+    },
+    "pa-IN": {
+        "accepted_opening": "ਤੁਸੀਂ ਮੋਲ-ਭਾਵ ਕੀਤੇ ਬਿਨਾਂ ਪਹਿਲੀ ਕੀਮਤ ਮੰਨ ਲਈ।",
+        "rude": "ਰੁੱਖੇ ਬੋਲਾਂ ਨਾਲ ਸਾਹਮਣੇ ਵਾਲੇ ਦਾ ਸਬਰ ਘਟਦਾ ਹੈ।",
+        "extreme_offer": "ਬਹੁਤ ਘੱਟ ਕੀਮਤ ਬੋਲਣ ਨਾਲ ਗੱਲ ਵਿਗੜ ਸਕਦੀ ਹੈ।",
+        "fatal_walk_away": "ਦੂਜੀ ਵਾਰ ਜਾਣ ਦੀ ਗੱਲ ਕਰਨ ਨਾਲ ਸੌਦਾ ਟੁੱਟ ਜਾਂਦਾ ਹੈ।",
+        "repeated_reason": "ਇੱਕੋ ਕਾਰਨ ਦੁਬਾਰਾ ਨਾ ਦੱਸੋ, ਨਵਾਂ ਕਾਰਨ ਦਿਓ।",
+        "no_reason": "ਬਿਨਾਂ ਕਾਰਨ ਕੀਮਤ ਦੱਸਣ ਨਾਲ ਘੱਟ ਛੂਟ ਮਿਲਦੀ ਹੈ।",
+        "stalled_turn": "ਸਾਫ਼ ਕਾਰਨ ਨਾਲ ਨਵੀਂ ਕੀਮਤ ਦੱਸੋ।",
+        "say_buy": "ਦੂਜੀ ਦੁਕਾਨ 'ਤੇ {item} ਘੱਟ ਰੇਟ ਵਿੱਚ ਹੈ, ₹{price} ਵਿੱਚ ਕਰ ਦਿਓ।",
+        "say_earn": "{item} ਦੇ ਮਾਰਕੀਟ ਰੇਟ ਮੁਤਾਬਕ ₹{price} ਸਹੀ ਹੈ।",
+    },
+}
+
+
 def coach_mistake(
     scenario: Mapping,
     prev_state: Mapping,
@@ -387,6 +494,7 @@ def coach_mistake(
     player_text: str = "",
     intervening: bool = False,
     language_code: str = "en-IN",
+    mock: bool = True,
 ) -> dict | None:
     """Return immediate coaching feedback when a move hurts leverage; never reads secret limit."""
     accepted_opening = (
@@ -480,6 +588,57 @@ def coach_mistake(
             say_instead = f"I noticed a small issue on {item}. Considering that, ₹{next_anchor:,} is fair."
         else:
             say_instead = f"If I add more with {item}, could we close at ₹{next_anchor:,}?"
+
+    localized_pack = _COACH_LOCALIZED_MISTAKES.get(language_code)
+    if localized_pack:
+        why_weak = localized_pack.get(mistake_type, why_weak)
+        say_instead = (
+            localized_pack["say_earn"] if is_earn_more else localized_pack["say_buy"]
+        ).format(item=item, price=f"{next_anchor:,}")
+
+    if not mock and language_code != "en-IN":
+        lang_rule = _LANGUAGE_RULES.get(language_code, _LANGUAGE_RULES["en-IN"])
+        try:
+            credits = estimate_credits(llm_calls=1)
+            ensure_credit_limit(credits)
+            client = get_client()
+            resp = retry_api(
+                client.chat.completions_v2,
+                model="sarvam-105b-conversations",
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a concise real-time voice negotiation coach. Return JSON only: "
+                            '{"why_weak": "1 short sentence", "say_instead": "1 natural counter-offer line keeping exact ₹ price"}. '
+                            f"{lang_rule} Never invent a secret limit."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Item: {item}. Player said: \"{player_text[:180]}\". "
+                            f"Issue: {title}. Suggested counter price: ₹{next_anchor}."
+                        ),
+                    },
+                ],
+                temperature=0.35,
+                max_tokens=130,
+            )
+            log_cost({
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "use": "chat:sarvam-105b-coach-live",
+                "estimated_credits": credits,
+            })
+            payload = json.loads(_strip_code_fences(resp.choices[0].message.content))
+            if payload.get("why_weak"):
+                why_weak = str(payload["why_weak"])
+            if payload.get("say_instead"):
+                say_instead = str(payload["say_instead"])
+        except CreditLimitError:
+            raise
+        except Exception:
+            pass
 
     prefixes = _COACH_PREFIXES.get(language_code)
     if prefixes:
@@ -640,13 +799,19 @@ def coach_round(
 
     if mock:
         why_text = fallback_why
-        if language_code == "hi-IN":
-            why_text = f"सुझाव: {fallback_why}"
+        suggestion_text = fallback_suggestion
+        loc_round = _COACH_LOCALIZED_MISTAKES.get(language_code)
+        if loc_round:
+            suggestion_text = (
+                loc_round["say_earn"] if is_earn_more else loc_round["say_buy"]
+            ).format(item=scenario["item"], price=f"{sample_anchor:,}")
+            if "No clear mistake" not in fallback_why:
+                why_text = loc_round.get("no_reason", fallback_why)
         return {
             "turn": turn_num,
             "weakest_quote": quote,
             "why_weak": why_text,
-            "say_instead": fallback_suggestion,
+            "say_instead": suggestion_text,
             "language_code": language_code,
         }
 
@@ -705,8 +870,9 @@ def coach_round(
 
 
 _FILLER_PATTERNS = (
-    "um", "uh", "erm", "like", "actually", "basically", "matlab", "yaani", "arre", "hmm",
+    "um", "uh", "erm", "actually", "basically", "matlab", "yaani", "arre", "hmm",
 )
+_FILLER_LIKE_RE = re.compile(r"(?:^|,\s*)\blike\s*,|\blike\s+(?:um+|uh+|you know)\b")
 
 
 def analyze_speech_delivery(text: str, duration_seconds: float | None = None) -> dict:
@@ -714,6 +880,8 @@ def analyze_speech_delivery(text: str, duration_seconds: float | None = None) ->
     words = re.findall(r"[a-zA-Z\u0900-\u097F0-9]+", text)
     word_count = len(words)
     fillers = [w.lower() for w in words if w.lower() in _FILLER_PATTERNS]
+    if _FILLER_LIKE_RE.search(text.lower()):
+        fillers.append("like")
     hesitation_count = len(fillers) + text.count("...") + len(re.findall(r"\b(\w+)\s+\1\b", text.lower()))
     wpm: int | None = None
     if duration_seconds and duration_seconds >= 0.8 and word_count > 0:
@@ -902,7 +1070,7 @@ def annotate_history_turns(scenario: dict, history: list[dict]) -> list[dict]:
         rows.append({
             "turn": idx + 1,
             "player_text": str(entry.get("player_text") or ""),
-            "seller_text": str(entry.get("seller_text") or ""),
+            "seller_text": str(entry.get("seller_line") or entry.get("seller_text") or ""),
             "audio_digest": str(entry.get("audio_digest") or ""),
             "price": cur_price,
             "patience": cur_patience,

@@ -122,6 +122,7 @@ export default function HomePage() {
   const [paceMultiplier, setPaceMultiplier] = useState<number>(1.0);
   const [coachLanguage, setCoachLanguage] = useState<string>("en-IN");
   const [ambience, setAmbience] = useState<AmbienceKind>("off");
+  const [strictLocks, setStrictLocks] = useState<boolean>(false);
   const [handsFreeMode, setHandsFreeMode] = useState<boolean>(false);
   const [pressureEnabled, setPressureEnabled] = useState<boolean>(false);
   const [pressureLeft, setPressureLeft] = useState<number>(20);
@@ -171,6 +172,14 @@ export default function HomePage() {
     token: null,
     mock: false,
   });
+  const submitTurnRef = useRef<
+    ((options?: {
+      textOverride?: string;
+      directAction?: "accept" | "walk_away";
+      bypassCoach?: boolean;
+      timeout?: boolean;
+    }) => Promise<void>) | null
+  >(null);
 
   const [feedbackSentTurns, setFeedbackSentTurns] = useState<Record<number, boolean>>({});
   const [showAdmin, setShowAdmin] = useState(false);
@@ -381,15 +390,16 @@ export default function HomePage() {
       const spokenText = String(data.transcript || "").trim();
       setTypedText("");
       setHeardText(spokenText);
-      if (autoSubmit && spokenText) {
-        await submitTurn({ textOverride: spokenText });
+      if (autoSubmit && spokenText && submitTurnRef.current) {
+        setBusy(false);
+        await submitTurnRef.current({ textOverride: spokenText });
+        return;
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Microphone error");
     } finally {
       setBusy(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -451,13 +461,19 @@ export default function HomePage() {
   const fetchTurnHint = async () => {
     if (!sessionId || busy) return;
     setLoadingHint(true);
+    setErrorMsg(null);
     try {
       const res = await fetch(`/api/game/${sessionId}/hint`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_token: sessionToken, mock }),
       });
-      if (res.ok) setTurnHint(await res.json());
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Hint unavailable");
+      if (data.session_token) setSessionToken(data.session_token);
+      setTurnHint(data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Hint unavailable");
     } finally {
       setLoadingHint(false);
     }
@@ -567,6 +583,10 @@ export default function HomePage() {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    submitTurnRef.current = submitTurn;
+  });
 
   const retryLastTurn = async (suggestedLine?: string) => {
     if (!sessionId || history.length === 0) return;
@@ -822,12 +842,12 @@ export default function HomePage() {
 
       {/* Full-Bleed Top Studio Header */}
       <header className="sticky top-0 z-30 w-full border-b border-[#1C1E24] bg-[#0D0E12]/92 backdrop-blur-xl">
-        <div className="flex w-full items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6 sm:py-2.5">
+          <div className="flex items-center gap-2">
             <div className="font-display flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#E8FF47] text-xs font-bold text-[#090A0D]">
               S
             </div>
-            <h1 className="font-display text-base font-bold tracking-tight text-[#F5F5F2] sm:text-lg">
+            <h1 className="font-display text-sm font-bold tracking-tight text-[#F5F5F2] sm:text-lg">
               Standoff
             </h1>
           </div>
@@ -886,13 +906,13 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setCoachInterveneEnabled((v) => !v)}
               aria-pressed={coachInterveneEnabled}
               title="Pause and warn before risky mistakes reach the seller"
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs ${
                 coachInterveneEnabled
                   ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
                   : "border-[#272A33] bg-[#12141A] text-[#9BA0AA] hover:text-white"
@@ -910,7 +930,7 @@ export default function HomePage() {
               }}
               aria-pressed={coachVoiceEnabled}
               title="Toggle voice coach"
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs ${
                 coachVoiceEnabled
                   ? "border-sky-400/40 bg-sky-500/15 text-sky-200"
                   : "border-[#272A33] bg-[#12141A] text-[#9BA0AA] hover:text-white"
@@ -936,7 +956,7 @@ export default function HomePage() {
                     useMock: nextMock,
                   });
                 }}
-                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition sm:px-2.5 sm:py-1.5 sm:text-xs ${
                   mock
                     ? "border-[#272A33] bg-[#12141A] text-[#D4D6DC] hover:border-[#3A3F4C]"
                     : "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
@@ -949,7 +969,7 @@ export default function HomePage() {
               type="button"
               onClick={() => shareScenarioLink()}
               aria-label="Share scenario link"
-              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
+              className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#12141A] px-2 py-1 text-[11px] font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
             >
               {copiedLink ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -970,7 +990,8 @@ export default function HomePage() {
                 })
               }
               title="Restart round"
-              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white disabled:opacity-50"
+              aria-label="Restart round"
+              className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#12141A] px-2 py-1 text-[11px] font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white disabled:opacity-50 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Reset</span>
@@ -982,10 +1003,10 @@ export default function HomePage() {
                 setToolkitOpen(true);
               }}
               aria-label="Open negotiation toolkit and voice customization"
-              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-2.5 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#E8FF47]/50 hover:text-white"
+              className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#12141A] px-2 py-1 text-[11px] font-medium text-[#D4D6DC] transition hover:border-[#E8FF47]/50 hover:text-white sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
             >
               <Sliders className="h-3.5 w-3.5 text-[#E8FF47]" />
-              <span className="hidden sm:inline">Toolkit</span>
+              <span>Toolkit</span>
             </button>
             <button
               type="button"
@@ -994,9 +1015,10 @@ export default function HomePage() {
                 setHubOpen(true);
               }}
               aria-label="Open leaderboard, daily challenge, and ratings"
-              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-2.5 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#E8FF47]/50 hover:text-white"
+              className="flex items-center gap-1 rounded-lg border border-[#272A33] bg-[#12141A] px-2 py-1 text-[11px] font-medium text-[#D4D6DC] transition hover:border-[#E8FF47]/50 hover:text-white sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
             >
               <Trophy className="h-3.5 w-3.5 text-[#E8FF47]" />
+              <span className="sm:hidden">Hub</span>
               <span className="hidden sm:inline">Arena Hub</span>
             </button>
             {downloadEnabled && (
@@ -1077,11 +1099,19 @@ export default function HomePage() {
                   {customConfig.title} · ₹{customConfig.opening_price.toLocaleString("en-IN")}
                 </option>
               )}
-              {scenarios.map((s) => (
-                <option key={s.id} value={s.id} className="bg-[#12141A] text-[#F5F5F2]">
-                  {s.title} · ₹{s.opening_price.toLocaleString("en-IN")}
-                </option>
-              ))}
+              {scenarios.map((s) => {
+                const locked = strictLocks && (s.level ?? 1) > progressSummary.unlockedLevel;
+                return (
+                  <option
+                    key={s.id}
+                    value={s.id}
+                    disabled={locked}
+                    className="bg-[#12141A] text-[#F5F5F2]"
+                  >
+                    {locked ? "🔒 " : ""}L{s.level ?? 1} · {s.title} · ₹{s.opening_price.toLocaleString("en-IN")}
+                  </option>
+                );
+              })}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9BA0AA]" />
           </div>
@@ -1111,6 +1141,7 @@ export default function HomePage() {
             isCustomActive={Boolean(customConfig)}
             busy={busy}
             progress={progressSummary}
+            strictLocks={strictLocks}
             daily={dailyChallenge}
             onSelect={(id) => {
               setCustomConfig(null);
@@ -1134,6 +1165,7 @@ export default function HomePage() {
               void startRound({ custom: saved.config, target: saved.targetPrice, useMock: mock });
             }}
             onStartDrill={startMistakeDrill}
+            onToggleStrictLocks={() => setStrictLocks((v) => !v)}
             onUnlockAll={() => setProgressStore(unlockAllLevels())}
             onClearProgress={() => setProgressStore(clearProgress())}
           />

@@ -16,12 +16,13 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from src.actor import (
+    _COACH_PREFIXES,
     analyze_speech_delivery,
     annotate_history_turns,
     build_takeaway_card,
@@ -29,6 +30,7 @@ from src.actor import (
     coach_round,
     describe_to_scenario,
     extract_offer,
+    extract_safe_term,
     get_turn_hint,
     parse_local_move,
     write_line,
@@ -60,7 +62,44 @@ DAILY_GAMES = DATA_DIR / "daily_games.json"
 _DAILY_LOCK = threading.Lock()
 _SESSIONS_LOCK = threading.Lock()
 _CSV_LOCK = threading.Lock()
+_AUX_LOCK = threading.Lock()
+_AUX_COUNTS: dict[str, int] = {}
 _SESSIONS: dict[str, dict] = {}
+
+
+def _client_key(request: Request | None) -> str:
+    if request is None:
+        return "local"
+    fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    ip = fwd or (request.client.host if request.client else "unknown")
+    return hashlib.sha256(ip.encode("utf-8")).hexdigest()[:16]
+
+
+def _check_aux_quota(request: Request | None, bucket: str, limit: int) -> None:
+    today = date.today().isoformat()
+    key = f"{today}:{bucket}:{_client_key(request)}"
+    remote = _upstash_cmd(["INCR", f"standoff:aux:{key}"])
+    if remote is not None:
+        _upstash_cmd(["EXPIRE", f"standoff:aux:{key}", 172800])
+        try:
+            if int(remote) > limit:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Daily {bucket} limit reached ({limit}/day). Try again tomorrow.",
+                )
+            return
+        except HTTPException:
+            raise
+        except (TypeError, ValueError):
+            pass
+    with _AUX_LOCK:
+        count = _AUX_COUNTS.get(key, 0) + 1
+        _AUX_COUNTS[key] = count
+        if count > limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Daily {bucket} limit reached ({limit}/day). Try again tomorrow.",
+            )
 
 
 def _session_secret() -> bytes:
@@ -83,6 +122,7 @@ def _sign_session(session: dict) -> str:
         "backup_option": session.get("backup_option", ""),
         "max_turns_override": session.get("max_turns_override"),
         "opening_audio_digest": session.get("opening_audio_digest", ""),
+        "hints_used": int(session.get("hints_used", 0)),
         "state": session["state"],
         "opening": session["opening"],
         "game_counted": session["game_counted"],
@@ -368,8 +408,10 @@ def _build_report(
     target_eval = target_score(scenario, state, target_price) if target_price else None
     coach = coach_round(scenario, state, history, mock=mock, language_code=coach_language)
     if coach and coach.get("why_weak"):
-        coach_spoken = f"{coach['why_weak']} Next time try: {coach['say_instead']}"
         c_lang = coach.get("language_code") or coach_language or "en-IN"
+        prefixes = _COACH_PREFIXES.get(c_lang)
+        next_try = prefixes[2] if prefixes else "Next time try:"
+        coach_spoken = f"{coach['why_weak']} {next_try} {coach['say_instead']}"
         coach_audio_url, _ = _safe_speak(
             coach_spoken,
             "friendly",
@@ -445,10 +487,19 @@ def get_daily_challenge() -> dict:
 
 
 @app.post("/api/scenarios/describe")
-def describe_custom_scenario(req: DescribeScenarioRequest) -> dict:
+def describe_custom_scenario(req: DescribeScenarioRequest, request: Request) -> dict:
     text = req.description.strip()
     if len(text) < 4 or len(text) > 300:
         raise HTTPException(status_code=400, detail="Please enter 4 to 300 characters.")
+    if not req.mock:
+        max_games = int(os.getenv("MAX_GAMES_PER_DAY", "100"))
+        if _read_daily_count() >= max_games:
+            raise HTTPException(status_code=429, detail="Today's game limit is reached.")
+        _check_aux_quota(
+            request,
+            "describe",
+            int(os.getenv("MAX_DESCRIBE_PER_DAY", "15")),
+        )
     return describe_to_scenario(text, mock=req.mock)
 
 
@@ -637,7 +688,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             move = result["move"]
             move["offer"] = extracted_offer
             move["politeness"] = result["politeness"]
-            local_term = parse_local_move(player_text, state["price"], use_api=False).get("term")
+            local_term = extract_safe_term(player_text)
             if local_term and not move.get("term"):
                 move["term"] = local_term
 
@@ -659,6 +710,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                 player_text=player_text,
                 intervening=req.intervene_on_mistake,
                 language_code=coach_lang,
+                mock=req.mock,
             )
         )
 
@@ -807,12 +859,37 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
 
 
 @app.post("/api/game/{session_id}/hint")
-def game_hint(session_id: str, req: HintRequest) -> dict:
+def game_hint(session_id: str, req: HintRequest, request: Request) -> dict:
     session = _get_session(session_id, req.session_token)
     if not session:
         raise HTTPException(status_code=404, detail="Game session not found")
-    scenario = _resolve_session_scenario(session)
-    return get_turn_hint(scenario, session["state"], session.get("history") or [], mock=req.mock)
+    max_hints_per_game = int(os.getenv("MAX_HINTS_PER_GAME", "5"))
+    with _SESSIONS_LOCK:
+        session = _SESSIONS[session_id]
+        used = int(session.get("hints_used", 0))
+        if used >= max_hints_per_game:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Hint limit reached ({max_hints_per_game} hints per round).",
+            )
+        if not req.mock:
+            _check_aux_quota(request, "hint", int(os.getenv("MAX_HINTS_PER_DAY", "25")))
+        scenario = _resolve_session_scenario(session)
+        state_copy = dict(session["state"])
+        history_copy = list(session.get("history") or [])
+
+    hint = get_turn_hint(scenario, state_copy, history_copy, mock=req.mock)
+    with _SESSIONS_LOCK:
+        session = _SESSIONS[session_id]
+        session["hints_used"] = used + 1
+        session["revision"] = int(session.get("revision", 0)) + 1
+        token = _sign_session(session)
+    return {
+        **hint,
+        "hints_used": used + 1,
+        "hints_limit": max_hints_per_game,
+        "session_token": token,
+    }
 
 
 @app.post("/api/game/{session_id}/retry")
@@ -968,6 +1045,9 @@ def public_leaderboard(scenario: str = "", limit: int = 30) -> dict:
     cap = max(1, min(100, int(limit or 30)))
     return {
         "total": len(entries),
+        "upstash_configured": bool(
+            os.getenv("UPSTASH_REDIS_REST_URL") and os.getenv("UPSTASH_REDIS_REST_TOKEN")
+        ),
         "entries": entries[:cap],
     }
 

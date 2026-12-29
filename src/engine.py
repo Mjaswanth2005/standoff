@@ -234,9 +234,16 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
             next_state["patience"] = max(0, int(next_state["patience"]) - 10)
             next_state["mood"] = "stubborn"
         elif term and term not in next_state["concessions"]:
-            next_state["concessions"].append(str(term))
-            next_state["granted_term"] = str(term)
-            next_state["price"] = move_toward_limit(scenario, price, 0.15)
+            if int(next_state["patience"]) >= 25:
+                next_state["concessions"].append(str(term))
+                next_state["granted_term"] = str(term)
+                next_state["price"] = move_toward_limit(scenario, price, 0.15)
+                next_state["patience"] = max(0, int(next_state["patience"]) - 8)
+            else:
+                next_state["patience"] = max(0, int(next_state["patience"]) - 5)
+            next_state["mood"] = "stubborn"
+        elif term:
+            next_state["patience"] = max(0, int(next_state["patience"]) - 10)
             next_state["mood"] = "stubborn"
         elif offer is not None:
             next_state["price"] = move_toward_limit(scenario, price, 0.15)
@@ -245,9 +252,16 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
         elif had_trick:
             next_state["patience"] = max(0, int(next_state["patience"]) - 5)
 
-        if term and term not in next_state["concessions"] and not extreme_offer:
+        if (
+            term
+            and term not in next_state["concessions"]
+            and not extreme_offer
+            and int(next_state["patience"]) >= 25
+            and (reason not in (None, "none") or offer is not None)
+        ):
             next_state["concessions"].append(str(term))
             next_state["granted_term"] = str(term)
+            next_state["patience"] = max(0, int(next_state["patience"]) - 8)
 
     if next_state["status"] == "playing":
         allow_offer_deal = not move.get("rude") and not move.get("walk_away")

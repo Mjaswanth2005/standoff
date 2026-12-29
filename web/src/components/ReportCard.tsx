@@ -58,6 +58,7 @@ export function ReportCard({
   const [copiedPng, setCopiedPng] = useState(false);
   const [speakingCoach, setSpeakingCoach] = useState(false);
   const [replaySrc, setReplaySrc] = useState<string | null>(null);
+  const [replayFallbackText, setReplayFallbackText] = useState<string>("");
   const [replayKey, setReplayKey] = useState(0);
 
   useEffect(() => {
@@ -571,7 +572,16 @@ export function ReportCard({
                 </span>
               </div>
               {replaySrc && (
-                <AudioPlayer src={replaySrc} accent="#E8FF47" autoPlay playKey={replayKey} />
+                <AudioPlayer
+                  src={replaySrc}
+                  accent="#E8FF47"
+                  autoPlay
+                  playKey={replayKey}
+                  onError={() => {
+                    setReplaySrc(null);
+                    if (replayFallbackText) speakText(replayFallbackText);
+                  }}
+                />
               )}
               <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
                 {report.opening_line && (
@@ -584,6 +594,7 @@ export function ReportCard({
                         type="button"
                         onClick={() => {
                           if (report.opening_audio_digest) {
+                            setReplayFallbackText(report.opening_line ?? "");
                             setReplaySrc(`/api/audio/${report.opening_audio_digest}`);
                             setReplayKey((k) => k + 1);
                           } else if (report.opening_line) {
@@ -601,9 +612,11 @@ export function ReportCard({
                   </div>
                 )}
                 {report.turn_review.map((tr) => {
-                  const audioDigestSrc = tr.audio_digest
-                    ? `/api/audio/${tr.audio_digest}`
-                    : history[tr.turn - 1]?.audio_url ?? null;
+                  const audioDigestSrc =
+                    history[tr.turn - 1]?.audio_url ||
+                    (tr.audio_digest ? `/api/audio/${tr.audio_digest}` : null);
+                  const fallbackLine =
+                    tr.seller_text || history[tr.turn - 1]?.seller_line || "";
                   return (
                     <div
                       key={tr.turn}
@@ -629,10 +642,11 @@ export function ReportCard({
                             type="button"
                             onClick={() => {
                               if (audioDigestSrc) {
+                                setReplayFallbackText(fallbackLine);
                                 setReplaySrc(audioDigestSrc);
                                 setReplayKey((k) => k + 1);
-                              } else {
-                                speakText(tr.seller_text);
+                              } else if (fallbackLine) {
+                                speakText(fallbackLine);
                               }
                             }}
                             title="Replay turn audio"

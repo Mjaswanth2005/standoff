@@ -42,12 +42,14 @@ export function ScenarioSidebar({
   isCustomActive,
   busy,
   progress,
+  strictLocks,
   daily,
   onSelect,
   onStartDaily,
   onOpenCreate,
   onLaunchSaved,
   onStartDrill,
+  onToggleStrictLocks,
   onUnlockAll,
   onClearProgress,
 }: {
@@ -56,16 +58,18 @@ export function ScenarioSidebar({
   isCustomActive: boolean;
   busy: boolean;
   progress: ProgressSummary;
+  strictLocks: boolean;
   daily: DailyChallengeInfo | null;
   onSelect: (id: string) => void;
   onStartDaily: () => void;
   onOpenCreate: () => void;
   onLaunchSaved: (saved: SavedCustomScenario) => void;
   onStartDrill: (mistakeType: string) => void;
+  onToggleStrictLocks: () => void;
   onUnlockAll: () => void;
   onClearProgress: () => void;
 }) {
-  const hasLocked = scenarios.some((s) => (s.level ?? 1) > progress.unlockedLevel);
+  const hasLocked = strictLocks && scenarios.some((s) => (s.level ?? 1) > progress.unlockedLevel);
 
   return (
     <aside className="flex h-full flex-col justify-between bg-[#0D0E12]">
@@ -97,6 +101,18 @@ export function ScenarioSidebar({
         <div className="flex items-center justify-between border-b border-[#1C1E24] px-5 py-3">
           <h2 className="text-xs font-semibold text-[#F5F5F2]">Arenas · Lv {progress.unlockedLevel}/3</h2>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleStrictLocks}
+              title="Toggle progressive level locks across desktop & phone"
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                strictLocks
+                  ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                  : "border-[#272A33] text-[#9BA0AA] hover:text-white"
+              }`}
+            >
+              {strictLocks ? "Locked" : "All open"}
+            </button>
             {hasLocked && (
               <button
                 type="button"
@@ -105,7 +121,7 @@ export function ScenarioSidebar({
                 title="Unlock all levels immediately"
               >
                 <Unlock className="h-3 w-3" />
-                Unlock all
+                Unlock
               </button>
             )}
             <span className="font-mono-num text-xs text-[#6D727D]">{scenarios.length}</span>
@@ -115,7 +131,7 @@ export function ScenarioSidebar({
         <nav aria-label="Bargaining arenas" className="space-y-1 p-3">
           {scenarios.map((s) => {
             const lvl = s.level ?? 1;
-            const locked = lvl > progress.unlockedLevel;
+            const locked = strictLocks && lvl > progress.unlockedLevel;
             const active = !isCustomActive && s.id === selectedId;
             return (
               <button

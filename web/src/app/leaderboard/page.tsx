@@ -8,6 +8,7 @@ import type { LeaderboardEntry, Scenario } from "@/lib/types";
 
 export default function LeaderboardPage() {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [upstashConfigured, setUpstashConfigured] = useState<boolean>(true);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [filterScenario, setFilterScenario] = useState("");
   const [loading, setLoading] = useState(true);
@@ -24,6 +25,9 @@ export default function LeaderboardPage() {
       if (lbRes.ok) {
         const data = await lbRes.json();
         setEntries(data.entries ?? []);
+        if (typeof data.upstash_configured === "boolean") {
+          setUpstashConfigured(data.upstash_configured);
+        }
       }
       if (scRes.ok) {
         setScenarios(await scRes.json());
@@ -75,6 +79,12 @@ export default function LeaderboardPage() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-6">
+        {!upstashConfigured && (
+          <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            Temporary storage active: configure <code className="font-mono">UPSTASH_REDIS_REST_URL</code> and{" "}
+            <code className="font-mono">UPSTASH_REDIS_REST_TOKEN</code> in Vercel to persist public leaderboard entries across deployments.
+          </div>
+        )}
         {/* Local Streak & Badges Summary */}
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-[#1C1E24] bg-[#12141A] p-4">

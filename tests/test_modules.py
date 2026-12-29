@@ -774,6 +774,7 @@ def test_api_daily_leaderboard_hint_describe_and_turn_review(tmp_path, monkeypat
     report = done["report_card"]
     assert set(report["skills"].keys()) == {"opening", "reasons", "tone", "walking_away"}
     assert len(report["turn_review"]) == 2
+    assert report["turn_review"][0]["seller_text"]
     assert report["backup_option"] == "Walk to nearby boutique"
     assert report["speaking_summary"]["spoken_turns"] == 1
     assert report["speaking_summary"]["avg_wpm"] > 0
@@ -786,7 +787,44 @@ def test_api_daily_leaderboard_hint_describe_and_turn_review(tmp_path, monkeypat
     ).json()
     assert drill["scenario"]["max_turns"] == 3
 
-    # Localized coach prefixes work across Indian languages
+    # Hint endpoint enforces per-game limit (MAX_HINTS_PER_GAME)
+    monkeypatch.setenv("MAX_HINTS_PER_GAME", "2")
+    tok = drill["session_token"]
+    h1 = api_client.post(f"/api/game/{drill['session_id']}/hint", json={"session_token": tok, "mock": True})
+    assert h1.status_code == 200
+    tok = h1.json()["session_token"]
+    h2 = api_client.post(f"/api/game/{drill['session_id']}/hint", json={"session_token": tok, "mock": True})
+    assert h2.status_code == 200
+    tok = h2.json()["session_token"]
+    h3 = api_client.post(f"/api/game/{drill['session_id']}/hint", json={"session_token": tok, "mock": True})
+    assert h3.status_code == 429
+
+    # Live describe rate limits per user IP
+    monkeypatch.setenv("MAX_DESCRIBE_PER_DAY", "1")
+    monkeypatch.setattr(server, "_AUX_COUNTS", {})
+    d1 = api_client.post("/api/scenarios/describe", json={"description": "Buying a bike for 4000", "mock": False})
+    # Note mock=False without key falls back cleanly to heuristic; second call hits 429
+    assert d1.status_code == 200
+    d2 = api_client.post("/api/scenarios/describe", json={"description": "Buying a bike for 4000", "mock": False})
+    assert d2.status_code == 429
+
+    # Guard against accidental perk detection & false filler warnings
+    assert actor.extract_safe_term("In that case 1500") is None
+    assert actor.extract_safe_term("I don't need warranty, just 1500") is None
+    assert actor.extract_safe_term("Include a free phone case for 1500") == "accessories"
+    would_like = actor.analyze_speech_delivery("I would like to pay 1500", duration_seconds=3.0)
+    assert would_like["filler_words"] == []
+
+    # Full localized coach advice (both opening and body in Hindi)
+    cm_hi = actor.coach_mistake(
+        load_scenarios()["scooter"],
+        {"price": 2400, "patience": 100, "turn": 0, "used_reasons": []},
+        {"price": 2400, "patience": 95, "turn": 1, "used_reasons": [], "offer": 2200, "status": "playing"},
+        {"offer": 2200},
+        language_code="hi-IN",
+    )
+    assert cm_hi and "बिना किसी कारण" in cm_hi["why_weak"] and "दूसरी दुकान पर" in cm_hi["say_instead"]
+
     cm = actor.coach_mistake(
         load_scenarios()["scooter"],
         {"price": 2400, "patience": 100, "turn": 0, "used_reasons": []},
@@ -802,5 +840,6 @@ def test_api_daily_leaderboard_hint_describe_and_turn_review(tmp_path, monkeypat
     )
     lb = api_client.get("/api/leaderboard").json()
     assert lb["total"] == 1
+    assert "upstash_configured" in lb
     assert lb["entries"][0]["nickname"] == "Aarav"
     assert "limit" not in lb["entries"][0]

@@ -167,6 +167,17 @@ def test_non_price_term_concession_triggers_and_tracks_concessions():
     state = apply_move(SCENARIO, state, {"term": "warranty"})
     assert "warranty" in state["concessions"]
     assert state["granted_term"] == "warranty"
+    assert state["patience"] == 92
+
+    # Repeating an already-granted term drops patience without granting twice
+    state_rep = apply_move(SCENARIO, state, {"term": "warranty"})
+    assert state_rep["patience"] == 82
+
+    # Low patience (< 25) refuses free perks
+    tired = create_state(SCENARIO)
+    tired["patience"] = 20
+    refused = apply_move(SCENARIO, tired, {"term": "delivery"})
+    assert "delivery" not in refused["concessions"]
 
     state2 = apply_move(SCENARIO, state, {"reason": "competitor", "offer": 2000})
     assert state2["active_trick"] in ("last_piece", "another_buyer")
