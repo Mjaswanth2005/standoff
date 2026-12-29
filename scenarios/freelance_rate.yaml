@@ -1,0 +1,12 @@
+id: freelance_rate
+title: Freelance project
+seller_name: agency lead
+item: Two-week website and UI sprint
+direction: earn_more
+opening_price: 25000
+limit: 36000
+step: 1000
+max_turns: 8
+opening_line: "इस two-week UI sprint के लिए हमारा initial budget ₹25,000 है।"
+speaker: tarun_hi_sales
+seller_gender: male

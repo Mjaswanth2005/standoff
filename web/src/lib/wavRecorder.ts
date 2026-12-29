@@ -1,5 +1,10 @@
+export interface RecordedAudio {
+  blob: Blob;
+  durationSeconds: number;
+}
+
 export interface ActiveRecorder {
-  stop: () => Promise<Blob>;
+  stop: () => Promise<RecordedAudio>;
   getLevel: () => number;
 }
 
@@ -42,9 +47,13 @@ function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-export async function startWavRecorder(): Promise<ActiveRecorder> {
+export async function startWavRecorder(options?: {
+  onSilenceDetected?: () => void;
+}): Promise<ActiveRecorder> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
@@ -53,6 +62,10 @@ export async function startWavRecorder(): Promise<ActiveRecorder> {
 
   const chunks: Float32Array[] = [];
   let level = 0;
+  const startedAt = Date.now();
+  let heardSpeech = false;
+  let lastSpeechAt = Date.now();
+  let silenceTriggered = false;
   const freqData = new Uint8Array(analyser.frequencyBinCount);
 
   processor.onaudioprocess = (event) => {
@@ -62,6 +75,21 @@ export async function startWavRecorder(): Promise<ActiveRecorder> {
     let sum = 0;
     for (let i = 0; i < freqData.length; i++) sum += freqData[i];
     level = Math.min(1, sum / (freqData.length * 90));
+
+    const now = Date.now();
+    if (level > 0.14) {
+      heardSpeech = true;
+      lastSpeechAt = now;
+    } else if (
+      options?.onSilenceDetected &&
+      !silenceTriggered &&
+      heardSpeech &&
+      now - lastSpeechAt >= 1400 &&
+      now - startedAt >= 1200
+    ) {
+      silenceTriggered = true;
+      options.onSilenceDetected();
+    }
   };
 
   source.connect(analyser);
@@ -85,7 +113,8 @@ export async function startWavRecorder(): Promise<ActiveRecorder> {
         merged.set(chunk, pos);
         pos += chunk.length;
       }
-      return encodeWav(merged, sampleRate);
+      const durationSeconds = Math.max(0.5, (Date.now() - startedAt) / 1000);
+      return { blob: encodeWav(merged, sampleRate), durationSeconds };
     },
   };
 }

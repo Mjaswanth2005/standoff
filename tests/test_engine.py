@@ -1,6 +1,14 @@
 import random
 
-from src.engine import apply_move, create_state, load_scenario, load_scenarios, money_score
+from src.engine import (
+    apply_move,
+    create_state,
+    daily_challenge,
+    load_scenario,
+    load_scenarios,
+    money_score,
+    skill_scores,
+)
 
 
 SCENARIO = load_scenario("scenarios/scooter.yaml")
@@ -152,3 +160,40 @@ def test_repeating_or_worse_number_never_closes_or_raises_the_price():
     earn = create_state(EARN)
     earn_again = apply_move(EARN, earn, {"offer": earn["price"]})
     assert earn_again["status"] == "playing"
+
+
+def test_non_price_term_concession_triggers_and_tracks_concessions():
+    state = create_state(SCENARIO)
+    state = apply_move(SCENARIO, state, {"term": "warranty"})
+    assert "warranty" in state["concessions"]
+    assert state["granted_term"] == "warranty"
+
+    state2 = apply_move(SCENARIO, state, {"reason": "competitor", "offer": 2000})
+    assert state2["active_trick"] in ("last_piece", "another_buyer")
+
+
+def test_timeout_move_drops_patience_without_price_change():
+    state = create_state(SCENARIO)
+    opening = state["price"]
+    timed = apply_move(SCENARIO, state, {"timeout": True})
+    assert timed["price"] == opening
+    assert timed["patience"] == 92
+
+
+def test_skill_scores_and_daily_challenge():
+    scenarios = load_scenarios()
+    assert len(scenarios) == 9
+    ch = daily_challenge(scenarios, day="2026-12-29")
+    assert ch["scenario_id"] in scenarios
+    assert "limit" not in ch
+    assert ch["target_price"] > 0
+
+    state = create_state(SCENARIO)
+    history = [
+        {"move": {"reason": "competitor", "offer": 2000, "politeness": 5}, "state": {"price": 2100, "patience": 100}},
+        {"move": {"accept": True}, "state": {"price": 2100, "patience": 100, "status": "deal"}},
+    ]
+    state.update({"status": "deal", "price": 2100, "used_reasons": ["competitor"]})
+    skills = skill_scores(SCENARIO, state, history)
+    assert set(skills.keys()) == {"opening", "reasons", "tone", "walking_away"}
+    assert all(0 <= v <= 100 for v in skills.values())

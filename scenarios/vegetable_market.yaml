@@ -1,0 +1,12 @@
+id: vegetable_market
+title: Vegetable market
+seller_name: sabzi vendor
+item: Fresh weekly vegetables and fruits basket
+direction: pay_less
+opening_price: 240
+limit: 160
+step: 10
+max_turns: 8
+opening_line: "ताज़ा सब्ज़ी और फल का पूरा basket ₹240 का है।"
+speaker: aparna_hi_customer
+seller_gender: female

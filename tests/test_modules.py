@@ -191,7 +191,7 @@ def test_voice_decodes_base64_list_chunks(tmp_path, monkeypatch):
 
 def test_play_cli_mock_all_five_scenarios(monkeypatch):
     scenarios = load_scenarios()
-    assert len(scenarios) == 5
+    assert len(scenarios) == 9
     for scenario in scenarios.values():
         inputs = iter(["competitor", "accept"])
         monkeypatch.setattr("builtins.input", lambda _: next(inputs))
@@ -210,8 +210,8 @@ def test_api_mock_game_protects_secret_limit_until_end(tmp_path, monkeypatch):
     scen_res = api_client.get("/api/scenarios")
     assert scen_res.status_code == 200
     scenarios = scen_res.json()
-    assert len(scenarios) == 5
-    assert all("limit" not in s for s in scenarios)
+    assert len(scenarios) == 9
+    assert all("limit" not in s and "level" in s for s in scenarios)
 
     start_res = api_client.post("/api/game/start", json={"scenario_id": "auto_fare", "mock": True})
     assert start_res.status_code == 200
@@ -673,3 +673,134 @@ def test_coach_flags_opening_accept_recognises_suggestions_and_ratings_summary(t
     assert summary["yes"] == 1
     assert summary["rate"] == 50
     assert summary["by_speaker"][0]["key"] == "shubh_v4_pro"
+
+
+def test_term_detection_speech_delivery_hint_and_describe_scenario():
+    parsed = actor.parse_local_move("Can you add a free warranty and close at 2100?", 2400, use_api=False)
+    assert parsed["term"] == "warranty"
+    assert parsed["offer"] == 2100
+
+    delivery = actor.analyze_speech_delivery("Um actually I can do like 2000 right now", duration_seconds=4.0)
+    assert "um" in delivery["filler_words"]
+    assert delivery["hesitation_count"] >= 1
+    assert delivery["wpm"] is not None
+
+    described = actor.describe_to_scenario("Negotiating a 80000 freelance product design contract in English", mock=True)
+    assert described["direction"] == "earn_more"
+    assert described["opening_price"] == 80000
+    assert described["language_code"] == "en-IN"
+
+    sc = load_scenarios()["used_phone"]
+    hint = actor.get_turn_hint(sc, {"price": sc["opening_price"], "patience": 80, "mood": "stubborn", "used_reasons": []}, [], mock=True)
+    assert hint["suggested_offer"] < sc["opening_price"]
+    assert hint["suggested_reason"]
+
+
+def test_voice_pace_clamping_and_coach_languages(tmp_path, monkeypatch):
+    from src import voice
+
+    assert voice.coach_speaker_for({"seller_gender": "male"}, "hi-IN") == "aparna_hi_customer"
+    assert voice.coach_speaker_for({"seller_gender": "female"}, "hi-IN") == "shubh_hi_customer"
+    assert voice.coach_speaker_for({"seller_gender": "male"}, "ta-IN") == "aravind_ta_ads"
+
+    captured = {}
+
+    class FakeTTS:
+        def convert(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(audios=[base64.b64encode(b"ID3").decode("ascii")])
+
+    monkeypatch.setattr(voice, "get_client", lambda: SimpleNamespace(text_to_speech=FakeTTS()))
+    monkeypatch.setattr(voice, "speech_cache_path", lambda *a: tmp_path / "pace.mp3")
+    monkeypatch.setattr(voice, "ensure_credit_limit", lambda *a: None)
+    monkeypatch.setattr(voice, "log_cost", lambda *a: None)
+    voice.speak("Hello", "friendly", "shubh_hi_customer", pace_multiplier=9.0, speaker_override="aparna_hi_customer")
+    assert captured["pace"] == 2.0
+
+
+def test_api_daily_leaderboard_hint_describe_and_turn_review(tmp_path, monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "DAILY_GAMES", tmp_path / "daily_games.json")
+    monkeypatch.setattr(server, "SCORES", tmp_path / "scores.csv")
+    monkeypatch.setattr(server, "FEEDBACK", tmp_path / "feedback.csv")
+
+    api_client = TestClient(app)
+
+    daily = api_client.get("/api/daily").json()
+    assert "limit" not in daily["scenario"]
+    assert daily["challenge"]["target_price"] > 0
+
+    described = api_client.post(
+        "/api/scenarios/describe",
+        json={"description": "Buying a used bicycle from neighbor asking 5000", "mock": True},
+    )
+    assert described.status_code == 200
+    assert described.json()["opening_price"] == 5000
+
+    start = api_client.post(
+        "/api/game/start",
+        json={
+            "scenario_id": "tailor",
+            "mock": True,
+            "coach_language": "hi-IN",
+            "backup_option": "Walk to nearby boutique",
+        },
+    ).json()
+    sid = start["session_id"]
+
+    hint = api_client.post(
+        f"/api/game/{sid}/hint",
+        json={"session_token": start["session_token"], "mock": True},
+    ).json()
+    assert "tip" in hint and hint["suggested_offer"] < 1400
+
+    t1 = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={
+            "player_text": "Competitor stitched it cheaper, plus throw in alteration delivery for 1100",
+            "mock": True,
+            "duration_seconds": 3.5,
+            "session_token": start["session_token"],
+        },
+    ).json()
+    assert t1["speaking_feedback"]["wpm"] > 0
+    assert "delivery" in t1["state"]["concessions"]
+
+    done = api_client.post(
+        f"/api/game/{sid}/turn",
+        json={"direct_action": "accept", "mock": True, "session_token": t1["session_token"]},
+    ).json()
+    report = done["report_card"]
+    assert set(report["skills"].keys()) == {"opening", "reasons", "tone", "walking_away"}
+    assert len(report["turn_review"]) == 2
+    assert report["backup_option"] == "Walk to nearby boutique"
+    assert report["speaking_summary"]["spoken_turns"] == 1
+    assert report["speaking_summary"]["avg_wpm"] > 0
+    assert report["opening_line"]
+
+    # Drill mode honors max_turns_override=3
+    drill = api_client.post(
+        "/api/game/start",
+        json={"scenario_id": "scooter", "mock": True, "max_turns_override": 3},
+    ).json()
+    assert drill["scenario"]["max_turns"] == 3
+
+    # Localized coach prefixes work across Indian languages
+    cm = actor.coach_mistake(
+        load_scenarios()["scooter"],
+        {"price": 2400, "patience": 100, "turn": 0, "used_reasons": []},
+        {"price": 2400, "patience": 95, "turn": 1, "used_reasons": [], "offer": 2200, "status": "playing"},
+        {"offer": 2200},
+        language_code="ta-IN",
+    )
+    assert cm and "நிறுத்துங்கள்" not in cm["spoken_text"] and "அடுத்த முறை" in cm["spoken_text"]
+
+    api_client.post(
+        "/api/score",
+        json={"session_id": sid, "nickname": "Aarav", "session_token": done["session_token"]},
+    )
+    lb = api_client.get("/api/leaderboard").json()
+    assert lb["total"] == 1
+    assert lb["entries"][0]["nickname"] == "Aarav"
+    assert "limit" not in lb["entries"][0]

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import date
+import hashlib
 from pathlib import Path
 from typing import Mapping
 
@@ -135,6 +137,9 @@ def create_state(scenario: Mapping) -> dict:
         "patience": int(scenario.get("starting_patience", 100)),
         "turn": 0,
         "used_reasons": [],
+        "concessions": [],
+        "active_trick": None,
+        "used_tricks": [],
         "walked_once": False,
         "status": "playing",
         "mood": str(scenario.get("starting_mood", "friendly")),
@@ -182,6 +187,12 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
 
     next_state["turn"] = int(next_state["turn"]) + 1
     next_state["offer"] = offer
+    next_state.setdefault("concessions", [])
+    next_state.setdefault("used_tricks", [])
+    had_trick = next_state.get("active_trick")
+    next_state["active_trick"] = None
+    next_state["granted_term"] = None
+    term = move.get("term")
 
     is_counter_accept = bool(
         move.get("accept")
@@ -192,6 +203,9 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
     if move.get("rude"):
         next_state["patience"] = max(0, int(next_state["patience"]) - 30)
         next_state["mood"] = "annoyed"
+    elif move.get("timeout"):
+        next_state["patience"] = max(0, int(next_state["patience"]) - 8)
+        next_state["mood"] = "annoyed" if next_state["patience"] < 40 else "stubborn"
     elif move.get("accept") and not is_counter_accept:
         next_state["status"] = "deal"
         next_state["mood"] = "pleased"
@@ -219,10 +233,21 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
         elif reason not in (None, "none"):
             next_state["patience"] = max(0, int(next_state["patience"]) - 10)
             next_state["mood"] = "stubborn"
+        elif term and term not in next_state["concessions"]:
+            next_state["concessions"].append(str(term))
+            next_state["granted_term"] = str(term)
+            next_state["price"] = move_toward_limit(scenario, price, 0.15)
+            next_state["mood"] = "stubborn"
         elif offer is not None:
             next_state["price"] = move_toward_limit(scenario, price, 0.15)
             next_state["patience"] = max(0, int(next_state["patience"]) - 5)
             next_state["mood"] = "stubborn"
+        elif had_trick:
+            next_state["patience"] = max(0, int(next_state["patience"]) - 5)
+
+        if term and term not in next_state["concessions"] and not extreme_offer:
+            next_state["concessions"].append(str(term))
+            next_state["granted_term"] = str(term)
 
     if next_state["status"] == "playing":
         allow_offer_deal = not move.get("rude") and not move.get("walk_away")
@@ -249,6 +274,25 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
                 next_state["price"] = bounded_price(scenario, int(offer))
             else:
                 next_state["status"] = "no_deal"
+
+    # Trigger deterministic seller pressure tricks mid-round when negotiation tightens
+    if (
+        next_state["status"] == "playing"
+        and next_state["turn"] >= 2
+        and not move.get("walk_away")
+        and next_state["patience"] >= 35
+    ):
+        pool = (
+            ("budget_freeze", "other_candidate")
+            if direction == "earn_more"
+            else ("last_piece", "another_buyer")
+        )
+        if next_state["turn"] in (2, 4):
+            candidate = pool[0] if next_state["turn"] == 2 else pool[1]
+            if candidate not in next_state["used_tricks"]:
+                next_state["active_trick"] = candidate
+                next_state["used_tricks"].append(candidate)
+
     return next_state
 
 
@@ -295,4 +339,88 @@ def terminal_game(scenario: Mapping, random_seed: int | None = None) -> dict:
         history.append(deepcopy(state))
     state["history"] = history
     return state
+
+
+_SCENARIO_LEVELS = {
+    "scooter": 1,
+    "auto_fare": 1,
+    "vegetable_market": 1,
+    "market_jacket": 2,
+    "tailor": 2,
+    "used_phone": 2,
+    "house_rent": 3,
+    "first_job_salary": 3,
+    "freelance_rate": 3,
+}
+
+
+def scenario_level(scenario_id: str) -> int:
+    return _SCENARIO_LEVELS.get(scenario_id, 1)
+
+
+def skill_scores(scenario: Mapping, state: Mapping, history: list[dict]) -> dict:
+    opening = int(scenario["opening_price"])
+    final_p = int(state.get("price", opening))
+    direction = scenario["direction"]
+    is_pay_less = direction == "pay_less"
+
+    # 1. Opening strength (did they avoid accepting immediately & set a concrete anchor?)
+    if not history:
+        open_score = 0
+    else:
+        first_move = history[0].get("move") or {}
+        first_price = int(history[0].get("state", {}).get("price", opening))
+        if first_move.get("accept") and first_price == opening:
+            open_score = 20
+        elif first_move.get("reason") and first_move.get("offer") is not None:
+            open_score = 95
+        elif first_move.get("reason") or first_move.get("offer") is not None:
+            open_score = 75
+        else:
+            open_score = 50
+
+    # 2. Reasons & non-price terms depth
+    unique_reasons = len(set(state.get("used_reasons") or []))
+    concessions = len(set(state.get("concessions") or []))
+    reasons_score = min(100, unique_reasons * 35 + concessions * 20)
+
+    # 3. Tone & composure
+    politeness_vals = [float(h.get("move", {}).get("politeness", 3)) for h in history]
+    avg_pol = sum(politeness_vals) / len(politeness_vals) if politeness_vals else 3.0
+    rude_count = sum(1 for h in history if h.get("move", {}).get("rude"))
+    tone_score = max(0, min(100, int(round((avg_pol / 5.0) * 100 - rude_count * 35))))
+
+    # 4. Walking away & closing discipline
+    walked = any(h.get("move", {}).get("walk_away") for h in history)
+    dealt = state.get("status") == "deal"
+    gained = (opening - final_p) if is_pay_less else (final_p - opening)
+    if dealt:
+        walk_score = 95 if walked else (80 if gained > 0 else 40)
+    else:
+        walk_score = 25 if walked else 35
+
+    return {
+        "opening": open_score,
+        "reasons": reasons_score,
+        "tone": tone_score,
+        "walking_away": walk_score,
+    }
+
+
+def daily_challenge(scenarios: Mapping[str, dict], day: str | None = None) -> dict:
+    day_key = day or date.today().isoformat()
+    keys = sorted(scenarios.keys())
+    digest = int(hashlib.sha256(day_key.encode("utf-8")).hexdigest()[:8], 16)
+    chosen_id = keys[digest % len(keys)]
+    scenario = scenarios[chosen_id]
+    opening = int(scenario["opening_price"])
+    step = int(scenario.get("step", 100))
+    # Derive an ambitious public daily target purely from opening_price (never limit)
+    offset = max(step * 2, round_to_step(opening * 0.20, step))
+    target = (opening + offset) if scenario["direction"] == "earn_more" else max(step, opening - offset)
+    return {
+        "date": day_key,
+        "scenario_id": chosen_id,
+        "target_price": target,
+    }
 

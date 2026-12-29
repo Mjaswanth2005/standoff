@@ -5,6 +5,7 @@ export interface SharedChallenge {
   custom?: CustomScenarioConfig;
   targetPrice?: number | null;
   friendScore?: number | null;
+  friendPrice?: number | null;
   friendName?: string | null;
 }
 

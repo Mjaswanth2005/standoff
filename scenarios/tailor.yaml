@@ -1,0 +1,12 @@
+id: tailor
+title: Tailor stitching
+seller_name: master tailor
+item: Custom fitted kurta and trouser tailoring
+direction: pay_less
+opening_price: 1400
+limit: 950
+step: 50
+max_turns: 8
+opening_line: "Custom fitting और stitching के ₹1,400 लगेंगे।"
+speaker: shubh_hi_customer
+seller_gender: male

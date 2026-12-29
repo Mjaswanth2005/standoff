@@ -20,10 +20,28 @@ def moods() -> dict:
         return yaml.safe_load(handle)
 
 
-def coach_speaker_for(scenario: dict | None = None) -> str:
+_COACH_SPEAKERS = {
+    "en-IN": "ishita_en_customer",
+    "hi-IN": "aparna_hi_customer",
+    "ta-IN": "aravind_ta_ads",
+    "te-IN": "kavitha_te_conversation",
+    "kn-IN": "chaitra_kn_conversation",
+    "bn-IN": "roopa_bn_conversational",
+    "mr-IN": "ishita_mr_conversational",
+    "gu-IN": "pooja_gu_customer",
+    "pa-IN": "anand_pa_customer",
+}
+
+
+def coach_speaker_for(scenario: dict | None = None, language_code: str | None = None) -> str:
     override = os.getenv("COACH_SPEAKER")
-    if override:
+    if override and (not language_code or language_code == "en-IN"):
         return override
+    lang = language_code or "en-IN"
+    if lang != "en-IN" and lang in _COACH_SPEAKERS:
+        if lang == "hi-IN" and str((scenario or {}).get("seller_gender") or "") == "female":
+            return "shubh_hi_customer"
+        return _COACH_SPEAKERS[lang]
     seller_speaker = str((scenario or {}).get("speaker") or "")
     seller_gender = str((scenario or {}).get("seller_gender") or "")
     if seller_speaker == "ishita_en_customer" or seller_gender == "female":
@@ -37,14 +55,19 @@ def speak(
     speaker: str,
     language_code: str = "hi-IN",
     allow_pro_speaker: bool = True,
+    pace_multiplier: float = 1.0,
+    speaker_override: str | None = None,
 ) -> Path:
     all_moods = moods()
     mood_settings = all_moods.get(mood, all_moods["friendly"])
     model = os.getenv("BULBUL_PRO_MODEL") or "bulbul:v4-flash"
+    if speaker_override:
+        speaker = speaker_override
     if allow_pro_speaker and os.getenv("BULBUL_PRO_SPEAKER"):
         speaker = os.getenv("BULBUL_PRO_SPEAKER")
 
-    pace = float(mood_settings["pace"])
+    raw_pace = float(mood_settings["pace"]) * float(pace_multiplier or 1.0)
+    pace = max(0.5, min(2.0, round(raw_pace, 2)))
     pitch = float(mood_settings["pitch"])
     temperature = float(mood_settings["temperature"])
     path = speech_cache_path(text, mood, speaker, model, pace, pitch, temperature, language_code)

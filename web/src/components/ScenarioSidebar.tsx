@@ -2,17 +2,27 @@
 
 import {
   AlertTriangle,
+  Bookmark,
   Briefcase,
+  Calendar,
   Car,
+  Flame,
   Home,
+  Laptop,
+  Lock,
   Plus,
+  Scissors,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
+  Sprout,
   TrendingUp,
+  Unlock,
   Wrench,
+  Zap,
 } from "lucide-react";
 import type { ProgressSummary } from "@/lib/progress";
-import type { Scenario } from "@/lib/types";
+import type { DailyChallengeInfo, SavedCustomScenario, Scenario } from "@/lib/types";
 
 const SCENARIO_ICONS: Record<string, React.ReactNode> = {
   scooter: <Wrench className="h-4 w-4" />,
@@ -20,6 +30,10 @@ const SCENARIO_ICONS: Record<string, React.ReactNode> = {
   market_jacket: <ShoppingBag className="h-4 w-4" />,
   house_rent: <Home className="h-4 w-4" />,
   first_job_salary: <Briefcase className="h-4 w-4" />,
+  vegetable_market: <Sprout className="h-4 w-4" />,
+  tailor: <Scissors className="h-4 w-4" />,
+  used_phone: <Smartphone className="h-4 w-4" />,
+  freelance_rate: <Laptop className="h-4 w-4" />,
 };
 
 export function ScenarioSidebar({
@@ -28,8 +42,13 @@ export function ScenarioSidebar({
   isCustomActive,
   busy,
   progress,
+  daily,
   onSelect,
+  onStartDaily,
   onOpenCreate,
+  onLaunchSaved,
+  onStartDrill,
+  onUnlockAll,
   onClearProgress,
 }: {
   scenarios: Scenario[];
@@ -37,32 +56,81 @@ export function ScenarioSidebar({
   isCustomActive: boolean;
   busy: boolean;
   progress: ProgressSummary;
+  daily: DailyChallengeInfo | null;
   onSelect: (id: string) => void;
+  onStartDaily: () => void;
   onOpenCreate: () => void;
+  onLaunchSaved: (saved: SavedCustomScenario) => void;
+  onStartDrill: (mistakeType: string) => void;
+  onUnlockAll: () => void;
   onClearProgress: () => void;
 }) {
+  const hasLocked = scenarios.some((s) => (s.level ?? 1) > progress.unlockedLevel);
+
   return (
     <aside className="flex h-full flex-col justify-between bg-[#0D0E12]">
-      <div>
-        <div className="flex items-center justify-between border-b border-[#1C1E24] px-5 py-3.5">
-          <h2 className="text-xs font-semibold text-[#F5F5F2]">Arenas</h2>
-          <span className="font-mono-num text-xs text-[#6D727D]">{scenarios.length} presets</span>
+      <div className="overflow-y-auto">
+        {daily && (
+          <div className="border-b border-[#1C1E24] p-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onStartDaily}
+              className="w-full rounded-xl border border-[#E8FF47]/35 bg-[#12141A] p-3 text-left transition hover:border-[#E8FF47] disabled:opacity-60"
+            >
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#E8FF47]">
+                  <Calendar className="h-3.5 w-3.5" />
+                  Daily Challenge
+                </span>
+                <span className="font-mono-num text-[10px] text-[#9BA0AA]">
+                  {daily.challenge.date}
+                </span>
+              </div>
+              <div className="mt-1 truncate text-xs font-bold text-[#F5F5F2]">
+                {daily.scenario.title} · Target ₹{daily.challenge.target_price.toLocaleString("en-IN")}
+              </div>
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between border-b border-[#1C1E24] px-5 py-3">
+          <h2 className="text-xs font-semibold text-[#F5F5F2]">Arenas · Lv {progress.unlockedLevel}/3</h2>
+          <div className="flex items-center gap-2">
+            {hasLocked && (
+              <button
+                type="button"
+                onClick={onUnlockAll}
+                className="flex items-center gap-1 text-[10px] font-semibold text-[#E8FF47] hover:underline"
+                title="Unlock all levels immediately"
+              >
+                <Unlock className="h-3 w-3" />
+                Unlock all
+              </button>
+            )}
+            <span className="font-mono-num text-xs text-[#6D727D]">{scenarios.length}</span>
+          </div>
         </div>
 
         <nav aria-label="Bargaining arenas" className="space-y-1 p-3">
           {scenarios.map((s) => {
+            const lvl = s.level ?? 1;
+            const locked = lvl > progress.unlockedLevel;
             const active = !isCustomActive && s.id === selectedId;
             return (
               <button
                 key={s.id}
                 type="button"
-                disabled={busy}
+                disabled={busy || locked}
                 onClick={() => onSelect(s.id)}
-                className={`group flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                title={locked ? `Unlocks at Level ${lvl} (play more rounds or click Unlock all)` : undefined}
+                className={`group flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
                   active
                     ? "border-[#272A33] bg-[#16181F] text-[#F5F5F2]"
-                    : "border-transparent bg-transparent text-[#9BA0AA] hover:border-[#1C1E24] hover:bg-[#12141A] hover:text-[#F5F5F2]"
-                } disabled:opacity-60`}
+                    : locked
+                      ? "border-transparent bg-transparent text-[#6D727D] opacity-55"
+                      : "border-transparent bg-transparent text-[#9BA0AA] hover:border-[#1C1E24] hover:bg-[#12141A] hover:text-[#F5F5F2]"
+                } disabled:cursor-not-allowed`}
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div
@@ -72,12 +140,17 @@ export function ScenarioSidebar({
                         : "border-[#272A33] bg-[#12141A] text-[#9BA0AA] group-hover:text-[#F5F5F2]"
                     }`}
                   >
-                    {SCENARIO_ICONS[s.id] ?? <Briefcase className="h-3.5 w-3.5" />}
+                    {locked ? <Lock className="h-3.5 w-3.5" /> : (SCENARIO_ICONS[s.id] ?? <Briefcase className="h-3.5 w-3.5" />)}
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-semibold">{s.title}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[13px] font-semibold">{s.title}</span>
+                      <span className="rounded border border-[#272A33] px-1 text-[9px] text-[#9BA0AA]">
+                        L{lvl}
+                      </span>
+                    </div>
                     <div className="truncate text-[11px] capitalize text-[#6D727D]">
-                      {s.seller_name} · {s.direction === "earn_more" ? "Earn more" : "Pay less"}
+                      {s.seller_name} · {s.direction === "earn_more" ? "Earn" : "Pay less"}
                     </div>
                   </div>
                 </div>
@@ -89,7 +162,7 @@ export function ScenarioSidebar({
           })}
         </nav>
 
-        <div className="border-t border-[#1C1E24] p-3">
+        <div className="space-y-2 border-t border-[#1C1E24] p-3">
           <button
             type="button"
             disabled={busy}
@@ -103,9 +176,32 @@ export function ScenarioSidebar({
             <Plus className="h-3.5 w-3.5" />
             Create Your Own Scenario
           </button>
+
+          {progress.savedScenarios.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <div className="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-[#6D727D]">
+                <Bookmark className="h-3 w-3" />
+                Saved Custom ({progress.savedScenarios.length})
+              </div>
+              {progress.savedScenarios.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onLaunchSaved(item)}
+                  className="flex w-full items-center justify-between rounded-lg border border-[#1C1E24] bg-[#090A0D] px-2.5 py-1.5 text-left text-[11px] text-[#D4D6DC] hover:border-[#E8FF47]/50"
+                >
+                  <span className="truncate font-medium">{item.config.title}</span>
+                  <span className="font-mono-num shrink-0 text-[#9BA0AA]">
+                    ₹{item.config.opening_price.toLocaleString("en-IN")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Browser Progress History */}
+        {/* Browser Progress, Streak & Mistake Drill */}
         <div
           role="region"
           aria-label="Your progress"
@@ -114,7 +210,13 @@ export function ScenarioSidebar({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F5F2]">
               <TrendingUp className="h-3.5 w-3.5 text-[#E8FF47]" />
-              Your progress
+              Progress
+              {progress.streakDays > 0 && (
+                <span className="flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[10px] text-amber-300">
+                  <Flame className="h-2.5 w-2.5" />
+                  {progress.streakDays}d
+                </span>
+              )}
             </span>
             {(progress.totalRounds > 0 || progress.topMistake) && (
               <button
@@ -129,7 +231,7 @@ export function ScenarioSidebar({
 
           {progress.totalRounds === 0 && !progress.topMistake ? (
             <p className="mt-2 text-[11px] leading-relaxed text-[#6D727D]">
-              Recent scores and your most frequent mistake save automatically in this browser.
+              Recent scores, streaks, badges, and your top mistake save automatically in this browser.
             </p>
           ) : (
             <div className="mt-2.5 space-y-2.5">
@@ -158,7 +260,7 @@ export function ScenarioSidebar({
                       )}
                     </div>
                     <span className="font-mono-num text-[11px] text-[#9BA0AA]">
-                      Best {progress.bestScore}
+                      Best {progress.bestScore} · {progress.xp} XP
                     </span>
                   </div>
 
@@ -186,14 +288,25 @@ export function ScenarioSidebar({
               )}
 
               {progress.topMistake && (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
-                  <span className="flex min-w-0 items-center gap-1.5 text-amber-200">
-                    <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
-                    <span className="truncate">{progress.topMistake.label}</span>
-                  </span>
-                  <span className="font-mono-num shrink-0 font-semibold text-amber-300">
-                    {progress.topMistake.count}×
-                  </span>
+                <div className="space-y-1.5 rounded-lg border border-amber-400/25 bg-amber-500/10 p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-amber-200">
+                      <AlertTriangle className="h-3 w-3 shrink-0 text-amber-300" />
+                      <span className="truncate">{progress.topMistake.label}</span>
+                    </span>
+                    <span className="font-mono-num shrink-0 font-semibold text-amber-300">
+                      {progress.topMistake.count}×
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onStartDrill(progress.topMistake!.type)}
+                    className="flex w-full items-center justify-center gap-1 rounded-md border border-amber-400/35 bg-[#090A0D] py-1 text-[10px] font-semibold text-amber-200 hover:border-[#E8FF47] hover:text-[#E8FF47]"
+                  >
+                    <Zap className="h-3 w-3" />
+                    Drill this mistake
+                  </button>
                 </div>
               )}
             </div>
@@ -208,9 +321,6 @@ export function ScenarioSidebar({
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-[#9BA0AA]">
           Python controls every counter-price and game rule. Secret limits stay hidden from AI prompts.
-        </p>
-        <p className="mt-2.5 text-[11px] text-[#6D727D]">
-          Saaras v4 · Sarvam Prism · Sarvam 105B · Bulbul v4
         </p>
       </div>
     </aside>

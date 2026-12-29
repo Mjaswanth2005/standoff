@@ -2,14 +2,21 @@
 
 import { useEffect, useState } from "react";
 import {
+  Award,
   Check,
   Copy,
+  Download,
+  FileText,
+  Image as ImageIcon,
   MessageSquareQuote,
+  Play,
   RotateCcw,
   Share2,
+  Shield,
   Smartphone,
   Target,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   XCircle,
@@ -20,9 +27,11 @@ import type { ReportCard as ReportCardType, Scenario, TurnEntry } from "@/lib/ty
 export function ReportCard({
   scenario,
   report,
+  history,
   coachVoiceEnabled = true,
   canRetryLastTurn = false,
   retrying = false,
+  friendChallenge = null,
   onSaveScore,
   onPlayAgain,
   onRetryLastTurn,
@@ -34,10 +43,11 @@ export function ReportCard({
   coachVoiceEnabled?: boolean;
   canRetryLastTurn?: boolean;
   retrying?: boolean;
+  friendChallenge?: { name: string; score: number; price?: number | null } | null;
   onSaveScore: (nickname: string) => Promise<void>;
   onPlayAgain: () => void;
   onRetryLastTurn?: (suggestedLine?: string) => void;
-  onShareChallenge: (nickname: string, score: number) => Promise<void>;
+  onShareChallenge: (nickname: string, score: number, finalPrice: number) => Promise<void>;
 }) {
   const [nickname, setNickname] = useState("");
   const [saving, setSaving] = useState(false);
@@ -45,7 +55,10 @@ export function ReportCard({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedCard, setCopiedCard] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedPng, setCopiedPng] = useState(false);
   const [speakingCoach, setSpeakingCoach] = useState(false);
+  const [replaySrc, setReplaySrc] = useState<string | null>(null);
+  const [replayKey, setReplayKey] = useState(0);
 
   useEffect(() => {
     return () => {
@@ -55,6 +68,17 @@ export function ReportCard({
     };
   }, []);
 
+  const speakText = (text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 1.02;
+    utter.onend = () => setSpeakingCoach(false);
+    utter.onerror = () => setSpeakingCoach(false);
+    setSpeakingCoach(true);
+    window.speechSynthesis.speak(utter);
+  };
+
   const speakReportCoach = () => {
     if (!report.coach || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     if (speakingCoach) {
@@ -62,15 +86,7 @@ export function ReportCard({
       setSpeakingCoach(false);
       return;
     }
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(
-      `${report.coach.why_weak} Next time try: ${report.coach.say_instead}`
-    );
-    utter.rate = 1.02;
-    utter.onend = () => setSpeakingCoach(false);
-    utter.onerror = () => setSpeakingCoach(false);
-    setSpeakingCoach(true);
-    window.speechSynthesis.speak(utter);
+    speakText(`${report.coach.why_weak} Next time try: ${report.coach.say_instead}`);
   };
 
   const isDeal = report.status === "deal";
@@ -104,14 +120,134 @@ export function ReportCard({
   };
 
   const shareChallenge = async () => {
-    await onShareChallenge(nickname.trim() || "Friend", report.score);
+    await onShareChallenge(nickname.trim() || "Friend", report.score, report.final_price);
     setCopiedShare(true);
     setTimeout(() => setCopiedShare(false), 2000);
   };
 
+  const buildScoreCardCanvas = (): HTMLCanvasElement => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 960;
+    canvas.height = 540;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return canvas;
+
+    ctx.fillStyle = "#090A0D";
+    ctx.fillRect(0, 0, 960, 540);
+    ctx.strokeStyle = "#272A33";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(24, 24, 912, 492);
+
+    ctx.fillStyle = "#E8FF47";
+    ctx.font = "bold 20px sans-serif";
+    ctx.fillText("STANDOFF · BARGAINING SCORE CARD", 60, 82);
+
+    ctx.fillStyle = "#F5F5F2";
+    ctx.font = "bold 40px sans-serif";
+    ctx.fillText(`${scenario.title} (${isDeal ? "DEAL SEALED" : "NO DEAL"})`, 60, 140);
+
+    ctx.fillStyle = "#9BA0AA";
+    ctx.font = "22px sans-serif";
+    ctx.fillText(
+      `Opening ₹${report.opening_price.toLocaleString("en-IN")}  →  Final ₹${report.final_price.toLocaleString("en-IN")}  ·  Limit ₹${report.limit.toLocaleString("en-IN")}`,
+      60,
+      188
+    );
+
+    ctx.fillStyle = isDeal ? "#34D399" : "#F87171";
+    ctx.font = "bold 96px sans-serif";
+    ctx.fillText(`${report.score}/100`, 60, 315);
+
+    if (report.skills) {
+      ctx.fillStyle = "#D4D6DC";
+      ctx.font = "20px sans-serif";
+      const s = report.skills;
+      ctx.fillText(
+        `Skills — Opening ${s.opening}% · Reasons ${s.reasons}% · Tone ${s.tone}% · Walk-Away ${s.walking_away}%`,
+        60,
+        380
+      );
+    }
+
+    ctx.fillStyle = "#9BA0AA";
+    ctx.font = "18px sans-serif";
+    ctx.fillText(`Player: ${nickname.trim() || "Challenger"}  ·  Built on Sarvam AI`, 60, 468);
+    return canvas;
+  };
+
+  const downloadScoreCardPng = () => {
+    const canvas = buildScoreCardCanvas();
+    const url = canvas.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `standoff-${scenario.id}-score-${report.score}.png`;
+    a.click();
+  };
+
+  const copyScoreCardPng = async () => {
+    const canvas = buildScoreCardCanvas();
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      try {
+        if ("ClipboardItem" in window && navigator.clipboard?.write) {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          setCopiedPng(true);
+          setTimeout(() => setCopiedPng(false), 2000);
+          return;
+        }
+      } catch {
+        // Fallback to download when browser clipboard rejects PNG
+      }
+      downloadScoreCardPng();
+    }, "image/png");
+  };
+
+  const downloadConversation = (format: "txt" | "json") => {
+    const payload = {
+      scenario: scenario.title,
+      seller: scenario.seller_name,
+      opening_price: report.opening_price,
+      final_price: report.final_price,
+      score: report.score,
+      status: report.status,
+      concessions: report.concessions ?? [],
+      backup_option: report.backup_option ?? "",
+      turns: history.map((h, i) => ({
+        turn: i + 1,
+        player: h.player_text,
+        seller: h.seller_line,
+        price: h.state.price,
+        mood: h.state.mood,
+      })),
+    };
+    const content =
+      format === "json"
+        ? JSON.stringify(payload, null, 2)
+        : [
+            `Standoff Conversation — ${scenario.title} (${scenario.seller_name})`,
+            `Opening: ₹${report.opening_price} | Final: ₹${report.final_price} | Score: ${report.score}/100`,
+            "",
+            ...history.flatMap((h, i) => [
+              `Turn ${i + 1}:`,
+              `  You: ${h.player_text}`,
+              `  ${scenario.seller_name}: ${h.seller_line} [₹${h.state.price} · ${h.state.mood}]`,
+            ]),
+          ].join("\n");
+
+    const blob = new Blob([content], {
+      type: format === "json" ? "application/json" : "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `standoff-${scenario.id}-transcript.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-3">
-      {/* Outcome Header Plate anchored by MengTo 3D contour sculpture */}
+      {/* Outcome Header Plate */}
       <div
         className={`relative overflow-hidden rounded-2xl border p-4 ${
           isDeal ? "border-emerald-400/35 bg-[#12141A]" : "border-red-400/35 bg-[#12141A]"
@@ -160,7 +296,29 @@ export function ReportCard({
         </div>
       </div>
 
-      {/* Balanced 2-Column Outcome Breakdown (keeps Take-Away & Play Again visible cleanly) */}
+      {/* Two-Player Comparison */}
+      {friendChallenge && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-400/35 bg-sky-500/10 px-4 py-2.5 text-xs">
+          <span className="flex items-center gap-2 font-semibold text-sky-200">
+            <Users className="h-4 w-4" />
+            Head-to-Head vs {friendChallenge.name}
+          </span>
+          <div className="font-mono-num flex items-center gap-4 text-[#F5F5F2]">
+            <span>
+              You: <strong>{report.score}/100</strong> (₹{report.final_price.toLocaleString("en-IN")})
+            </span>
+            <span>
+              {friendChallenge.name}: <strong>{friendChallenge.score}/100</strong>
+              {friendChallenge.price ? ` (₹${friendChallenge.price.toLocaleString("en-IN")})` : ""}
+            </span>
+            <span className="font-bold text-[#E8FF47]">
+              {report.score >= friendChallenge.score ? "You Won!" : "Close Try!"}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* 2-Column Outcome Breakdown */}
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         <div className="space-y-2.5">
           {report.target_eval && (
@@ -180,7 +338,7 @@ export function ReportCard({
             </div>
           )}
 
-          {/* Un-nested 3-column hairline financial summary */}
+          {/* 3-Column Price Strip */}
           <div className="grid grid-cols-3 divide-x divide-[#1C1E24] rounded-xl border border-[#1C1E24] bg-[#12141A]">
             <div className="p-3">
               <div className="text-[11px] text-[#9BA0AA]">Opening</div>
@@ -202,9 +360,70 @@ export function ReportCard({
             </div>
           </div>
 
+          {/* 4-Skill Score Matrix */}
+          {report.skills && (
+            <div className="rounded-xl border border-[#1C1E24] bg-[#12141A] p-3 text-xs">
+              <div className="mb-2 flex items-center gap-1.5 font-semibold text-[#F5F5F2]">
+                <Award className="h-3.5 w-3.5 text-[#E8FF47]" />
+                Skill Scores
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                {(
+                  [
+                    ["Opening", report.skills.opening],
+                    ["Reasons", report.skills.reasons],
+                    ["Tone", report.skills.tone],
+                    ["Walk-Away", report.skills.walking_away],
+                  ] as const
+                ).map(([label, val]) => (
+                  <div key={label}>
+                    <div className="flex justify-between text-[11px]">
+                      <span className="text-[#9BA0AA]">{label}</span>
+                      <span className="font-mono-num font-bold text-[#F5F5F2]">{val}%</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#1C1E24]">
+                      <div
+                        className="h-full rounded-full bg-[#E8FF47]"
+                        style={{ width: `${val}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Non-price perks, speaking summary + BATNA reminder */}
+          {(report.concessions?.length ||
+            report.backup_option ||
+            (report.speaking_summary && report.speaking_summary.spoken_turns > 0)) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#1C1E24] bg-[#12141A] px-3 py-2 text-[11px]">
+              {report.concessions?.map((c) => (
+                <span
+                  key={c}
+                  className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 font-semibold capitalize text-emerald-300"
+                >
+                  +{c}
+                </span>
+              ))}
+              {report.speaking_summary && report.speaking_summary.spoken_turns > 0 && (
+                <span className="font-mono-num text-[#D4D6DC]">
+                  Delivery: {report.speaking_summary.avg_wpm ? `${report.speaking_summary.avg_wpm} WPM · ` : ""}
+                  {report.speaking_summary.filler_count} fillers
+                </span>
+              )}
+              {report.backup_option && (
+                <span className="flex items-center gap-1 text-[#9BA0AA]">
+                  <Shield className="h-3 w-3 text-[#E8FF47]" />
+                  Plan B: {report.backup_option}
+                </span>
+              )}
+            </div>
+          )}
+
           {report.unranked ? (
             <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-              Retried practice round — marked <strong>unranked</strong> (excluded from ranked leaderboard, saved to local progress).
+              Retried practice round — marked <strong>unranked</strong> (excluded from ranked leaderboard).
             </div>
           ) : (
             <>
@@ -264,6 +483,42 @@ export function ReportCard({
               Play Again
             </button>
           </div>
+
+          {/* Export Score Card PNG & Download Transcript */}
+          <div className="grid grid-cols-4 gap-2 text-[11px]">
+            <button
+              type="button"
+              onClick={downloadScoreCardPng}
+              className="flex items-center justify-center gap-1 rounded-xl border border-[#272A33] bg-[#090A0D] py-2 font-semibold text-[#D4D6DC] hover:text-white"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-[#E8FF47]" />
+              PNG
+            </button>
+            <button
+              type="button"
+              onClick={copyScoreCardPng}
+              className="flex items-center justify-center gap-1 rounded-xl border border-[#272A33] bg-[#090A0D] py-2 font-semibold text-[#D4D6DC] hover:text-white"
+            >
+              <Copy className="h-3.5 w-3.5 text-[#E8FF47]" />
+              {copiedPng ? "Copied" : "Copy IMG"}
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadConversation("txt")}
+              className="flex items-center justify-center gap-1 rounded-xl border border-[#272A33] bg-[#090A0D] py-2 font-semibold text-[#D4D6DC] hover:text-white"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              .TXT
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadConversation("json")}
+              className="flex items-center justify-center gap-1 rounded-xl border border-[#272A33] bg-[#090A0D] py-2 font-semibold text-[#D4D6DC] hover:text-white"
+            >
+              <Download className="h-3.5 w-3.5" />
+              .JSON
+            </button>
+          </div>
         </div>
 
         <div className="space-y-2.5">
@@ -301,6 +556,101 @@ export function ReportCard({
                   forcePause={!coachVoiceEnabled}
                 />
               )}
+            </div>
+          )}
+
+          {/* Turn-by-Turn "What you could have said" & Audio Replay */}
+          {report.turn_review && report.turn_review.length > 0 && (
+            <div className="rounded-xl border border-[#272A33] bg-[#12141A] p-3.5 text-xs">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-[#F5F5F2]">
+                  Round Replay &amp; What You Could Have Said
+                </span>
+                <span className="font-mono-num text-[11px] text-[#9BA0AA]">
+                  {report.turn_review.length} turns
+                </span>
+              </div>
+              {replaySrc && (
+                <AudioPlayer src={replaySrc} accent="#E8FF47" autoPlay playKey={replayKey} />
+              )}
+              <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                {report.opening_line && (
+                  <div className="rounded-lg border border-[#1C1E24] bg-[#090A0D] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-num font-semibold text-[#9BA0AA]">
+                        Turn 0 · Opening ₹{report.opening_price.toLocaleString("en-IN")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (report.opening_audio_digest) {
+                            setReplaySrc(`/api/audio/${report.opening_audio_digest}`);
+                            setReplayKey((k) => k + 1);
+                          } else if (report.opening_line) {
+                            speakText(report.opening_line);
+                          }
+                        }}
+                        title="Replay opening line audio"
+                        className="flex items-center gap-1 rounded border border-[#272A33] px-1.5 py-0.5 text-[10px] text-[#D4D6DC] hover:border-[#E8FF47] hover:text-[#E8FF47]"
+                      >
+                        <Play className="h-2.5 w-2.5" />
+                        Replay
+                      </button>
+                    </div>
+                    <p className="mt-1 truncate text-[#9BA0AA]">{report.opening_line}</p>
+                  </div>
+                )}
+                {report.turn_review.map((tr) => {
+                  const audioDigestSrc = tr.audio_digest
+                    ? `/api/audio/${tr.audio_digest}`
+                    : history[tr.turn - 1]?.audio_url ?? null;
+                  return (
+                    <div
+                      key={tr.turn}
+                      className="rounded-lg border border-[#1C1E24] bg-[#090A0D] p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono-num font-semibold text-[#D4D6DC]">
+                          Turn {tr.turn} · ₹{tr.price.toLocaleString("en-IN")}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              tr.verdict === "Strong"
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : tr.verdict === "Weak"
+                                  ? "bg-red-500/15 text-red-300"
+                                  : "bg-amber-500/15 text-amber-200"
+                            }`}
+                          >
+                            {tr.verdict}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (audioDigestSrc) {
+                                setReplaySrc(audioDigestSrc);
+                                setReplayKey((k) => k + 1);
+                              } else {
+                                speakText(tr.seller_text);
+                              }
+                            }}
+                            title="Replay turn audio"
+                            className="flex items-center gap-1 rounded border border-[#272A33] px-1.5 py-0.5 text-[10px] text-[#D4D6DC] hover:border-[#E8FF47] hover:text-[#E8FF47]"
+                          >
+                            <Play className="h-2.5 w-2.5" />
+                            Replay
+                          </button>
+                        </div>
+                      </div>
+                      <p className="mt-1 truncate text-[#9BA0AA]">You: &ldquo;{tr.player_text}&rdquo;</p>
+                      <p className="mt-1 text-emerald-200/90">
+                        Better: {tr.could_have_said}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

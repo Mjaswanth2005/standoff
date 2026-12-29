@@ -25,7 +25,11 @@ export function CreateScenarioModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onStartCustom: (config: CustomScenarioConfig, targetPrice: number | null) => void;
+  onStartCustom: (
+    config: CustomScenarioConfig,
+    targetPrice: number | null,
+    saveToLibrary?: boolean
+  ) => void;
 }) {
   const [title, setTitle] = useState("Used Laptop Deal");
   const [sellerName, setSellerName] = useState("laptop seller");
@@ -37,6 +41,7 @@ export function CreateScenarioModal({
   const [tone, setTone] = useState<"friendly" | "firm" | "skeptical" | "impatient" | "polite">("firm");
   const [languageCode, setLanguageCode] = useState("hi-IN");
   const [sellerGender, setSellerGender] = useState<"male" | "female">("male");
+  const [saveToLibrary, setSaveToLibrary] = useState(true);
 
   if (!open) return null;
 
@@ -56,7 +61,8 @@ export function CreateScenarioModal({
         language_code: languageCode,
         seller_gender: sellerGender,
       },
-      targetNum > 0 ? targetNum : null
+      targetNum > 0 ? targetNum : null,
+      saveToLibrary
     );
     onClose();
   };
@@ -219,6 +225,16 @@ export function CreateScenarioModal({
               </select>
             </div>
           </div>
+
+          <label className="flex items-center gap-2 text-xs text-[#D4D6DC]">
+            <input
+              type="checkbox"
+              checked={saveToLibrary}
+              onChange={(e) => setSaveToLibrary(e.target.checked)}
+              className="h-3.5 w-3.5 accent-[#E8FF47]"
+            />
+            Save scenario to my local library
+          </label>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
