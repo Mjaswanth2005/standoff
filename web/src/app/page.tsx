@@ -168,6 +168,7 @@ export default function HomePage() {
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [micLevel, setMicLevel] = useState(0);
   const recorderRef = useRef<ActiveRecorder | null>(null);
+  const startSeqRef = useRef(0);
   const sessionRef = useRef<{ id: string | null; token: string | null; mock: boolean }>({
     id: null,
     token: null,
@@ -249,6 +250,7 @@ export default function HomePage() {
       lastDurationRef.current = null;
       const effectiveSpeakerOverride =
         opts.speakerOverride !== undefined ? opts.speakerOverride : speakerOverride;
+      const reqSeq = ++startSeqRef.current;
       try {
         const res = await fetch("/api/game/start", {
           method: "POST",
@@ -267,6 +269,7 @@ export default function HomePage() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Could not start game");
+        if (reqSeq !== startSeqRef.current) return;
         setSessionId(data.session_id);
         setSessionToken(data.session_token || null);
         setActiveScenario(data.scenario);
@@ -277,9 +280,13 @@ export default function HomePage() {
         setSellerPlayKey((k) => k + 1);
         setUnranked(Boolean(data.unranked));
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : "Failed to connect to backend");
+        if (reqSeq === startSeqRef.current) {
+          setErrorMsg(err instanceof Error ? err.message : "Failed to connect to backend");
+        }
       } finally {
-        setBusy(false);
+        if (reqSeq === startSeqRef.current) {
+          setBusy(false);
+        }
       }
     },
     [stopCoachSpeech, speakerOverride, paceMultiplier, coachLanguage, backupOption]
@@ -358,7 +365,9 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [startRound]);
+    // Run initial session boot only once on mount; changing Toolkit settings must not restart the round.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const stopAndTranscribe = useCallback(async (autoSubmit = false) => {
     const rec = recorderRef.current;
