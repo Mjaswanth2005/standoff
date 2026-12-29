@@ -1,0 +1,12 @@
+id: used_phone
+title: Used phone
+seller_name: phone seller
+item: Refurbished flagship phone (128GB)
+direction: pay_less
+opening_price: 28000
+limit: 22000
+step: 500
+max_turns: 8
+opening_line: "यह phone बिल्कुल clean condition में है, ₹28,000 का पड़ेगा।"
+speaker: ritu_hi_customer
+seller_gender: female

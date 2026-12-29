@@ -46,35 +46,71 @@ _LANGUAGE_RULES = {
 }
 
 
+_TRICK_LINES = {
+    "last_piece": (
+        "आखिरी piece बचा है — अभी decide कीजिये।",
+        "Last piece left — confirm soon before it goes.",
+    ),
+    "another_buyer": (
+        "एक और customer इसी rate पर तैयार है।",
+        "Another buyer is ready to close at this rate.",
+    ),
+    "budget_freeze": (
+        "इस quarter का budget यहीं तक capped है।",
+        "Our budget cap for this quarter is fixed here.",
+    ),
+    "other_candidate": (
+        "एक और candidate इसी package पर ready है।",
+        "Another shortlisted candidate is ready at this package.",
+    ),
+}
+
+
 def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str:
     gender = _seller_gender(scenario)
     status = (state or {}).get("status", "playing")
     lang = scenario.get("language_code", "hi-IN")
-    if lang != "hi-IN":
+    active_trick = (state or {}).get("active_trick") if status == "playing" else None
+    granted_term = (state or {}).get("granted_term") if status == "playing" else None
+    is_hi = lang == "hi-IN"
+
+    if not is_hi:
         if scenario.get("direction") == "earn_more":
             if status == "deal":
                 return f"Great, we can lock the offer at ₹{price}."
             if status == "no_deal":
                 return f"Sorry, we cannot go beyond ₹{price}."
-            return f"We can offer ₹{price}."
-        if status == "deal":
+            base = f"We can offer ₹{price}."
+        elif status == "deal":
             return f"Alright, deal closed at ₹{price}."
-        if status == "no_deal":
+        elif status == "no_deal":
             return f"Sorry, ₹{price} is my final price."
-        return f"I can do ₹{price}."
+        else:
+            base = f"I can do ₹{price}."
+        if granted_term:
+            base = f"{base} Plus {granted_term} included."
+        if active_trick and active_trick in _TRICK_LINES:
+            base = f"{base} {_TRICK_LINES[active_trick][1]}"
+        return base
 
     if scenario.get("direction") == "earn_more":
         if status == "deal":
             return f"बहुत बढ़िया, {price} rupees पर deal पक्की।"
         if status == "no_deal":
             return f"माफ़ कीजिये, {price} rupees से आगे नहीं बढ़ सकते।"
-        return f"हम {price} rupees दे सकते हैं।"
-    verb = "सकती हूँ" if gender == "female" else "सकता हूँ"
-    if status == "deal":
-        return f"ठीक है, {price} rupees में deal पक्की।"
-    if status == "no_deal":
-        return f"माफ़ कीजिये, {price} rupees से कम नहीं हो पाएगा।"
-    return f"मैं {price} rupees ले {verb}।"
+        base = f"हम {price} rupees दे सकते हैं।"
+    else:
+        verb = "सकती हूँ" if gender == "female" else "सकता हूँ"
+        if status == "deal":
+            return f"ठीक है, {price} rupees में deal पक्की।"
+        if status == "no_deal":
+            return f"माफ़ कीजिये, {price} rupees से कम नहीं हो पाएगा।"
+        base = f"मैं {price} rupees ले {verb}।"
+    if granted_term:
+        base = f"{base} {granted_term} भी शामिल कर देंगे।"
+    if active_trick and active_trick in _TRICK_LINES:
+        base = f"{base} {_TRICK_LINES[active_trick][0]}"
+    return base
 
 
 _NON_PRICE_UNITS = (
@@ -152,6 +188,14 @@ REASON_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+TERM_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("warranty", ("warranty", "guarantee", "service cover", "replacement cover")),
+    ("delivery", ("free delivery", "home delivery", "delivery", "shipping", "pickup")),
+    ("bonus", ("joining bonus", "sign-on", "signing bonus", "relocation", "perk", "stipend")),
+    ("accessories", ("helmet", "cover", "case", "charger", "bag", "cable", "accessories", "dhaniya", "mirchi")),
+)
+
+
 def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -> dict:
     lowered = text.lower()
     offer = extract_offer(text, current_price, use_api=use_api)
@@ -166,9 +210,18 @@ def parse_local_move(text: str, current_price: int = 0, use_api: bool = False) -
         ),
         None,
     )
+    detected_term = next(
+        (
+            term
+            for term, words in TERM_KEYWORDS
+            if any(word in lowered for word in words)
+        ),
+        None,
+    )
     return {
         "offer": offer,
         "reason": detected_reason,
+        "term": detected_term,
         "walk_away": any(word in lowered for word in ("walk away", "walk", "leaving", "bye")),
         "accept": wants_accept,
         "rude": any(word in lowered for word in ("stupid", "idiot", "ignore")),
@@ -256,10 +309,14 @@ def write_line(
             tactic_parts.append("walk_away")
         if move.get("reason"):
             tactic_parts.append(f"reason={move['reason']}")
+        if move.get("term"):
+            tactic_parts.append(f"term={move['term']}")
         if move.get("offer") is not None:
             tactic_parts.append(f"offer={move['offer']}")
     tactic_summary = ", ".join(tactic_parts) if tactic_parts else "counter"
     heard = player_said.strip()[:300] or "(no player text)"
+    active_trick = state.get("active_trick") or "none"
+    concessions = ", ".join(state.get("concessions") or []) or "none"
 
     lang_code = scenario.get("language_code", "hi-IN")
     lang_rule = _LANGUAGE_RULES.get(lang_code, _LANGUAGE_RULES["hi-IN"])
@@ -277,6 +334,7 @@ def write_line(
                 "content": (
                     f"You are the {scenario.get('seller_name', 'seller')} in a bargaining game "
                     f"({scenario.get('direction', 'pay_less')}, tone: {tone}). {gender_rule} {status_rule} "
+                    f"If an active seller tactic is set ({active_trick}), weave it naturally into your reply without altering the price. "
                     f"State the exact price {price} in digits in one or two short sentences. "
                     f"{lang_rule} Do not mention any secret limit or any other number."
                 ),
@@ -285,7 +343,7 @@ def write_line(
                 "role": "user",
                 "content": (
                     f"Item: {scenario['item']}. Mood: {state['mood']}. Status: {status}. "
-                    f"Player said: \"{heard}\". Detected move: {tactic_summary}. "
+                    f"Concessions granted: {concessions}. Player said: \"{heard}\". Detected move: {tactic_summary}. "
                     f"Price set by the Python engine: {price}."
                 ),
             },
@@ -316,6 +374,7 @@ def coach_mistake(
     move: Mapping,
     player_text: str = "",
     intervening: bool = False,
+    language_code: str = "en-IN",
 ) -> dict | None:
     """Return immediate coaching feedback when a move hurts leverage; never reads secret limit."""
     accepted_opening = (
@@ -410,11 +469,18 @@ def coach_mistake(
         else:
             say_instead = f"If I add more with {item}, could we close at ₹{next_anchor:,}?"
 
-    spoken_text = (
-        f"Hold on! {why_weak} Try saying: {say_instead}"
-        if intervening
-        else f"{why_weak} Next time try: {say_instead}"
-    )
+    if language_code == "hi-IN":
+        spoken_text = (
+            f"रुकिये! {why_weak} इसकी जगह बोलें: {say_instead}"
+            if intervening
+            else f"{why_weak} अगली बार बोलें: {say_instead}"
+        )
+    else:
+        spoken_text = (
+            f"Hold on! {why_weak} Try saying: {say_instead}"
+            if intervening
+            else f"{why_weak} Next time try: {say_instead}"
+        )
     return {
         "turn": int(next_state.get("turn", 0)),
         "mistake_type": mistake_type,
@@ -423,6 +489,7 @@ def coach_mistake(
         "say_instead": say_instead,
         "spoken_text": spoken_text,
         "player_text": player_text,
+        "language_code": language_code,
     }
 
 
@@ -521,7 +588,13 @@ def build_takeaway_card(scenario: dict, state: dict, target_price: int | None = 
     }
 
 
-def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = False) -> dict:
+def coach_round(
+    scenario: dict,
+    state: dict,
+    history: list[dict],
+    mock: bool = False,
+    language_code: str = "en-IN",
+) -> dict:
     picked = _pick_weakest_turn(history, scenario=scenario)
     if not picked:
         return {
@@ -552,13 +625,18 @@ def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = F
     )
 
     if mock:
+        why_text = fallback_why
+        if language_code == "hi-IN":
+            why_text = f"सुझाव: {fallback_why}"
         return {
             "turn": turn_num,
             "weakest_quote": quote,
-            "why_weak": fallback_why,
+            "why_weak": why_text,
             "say_instead": fallback_suggestion,
+            "language_code": language_code,
         }
 
+    lang_rule = _LANGUAGE_RULES.get(language_code, _LANGUAGE_RULES["en-IN"])
     try:
         credits = estimate_credits(llm_calls=1)
         ensure_credit_limit(credits)
@@ -572,7 +650,7 @@ def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = F
                     "content": (
                         "You are a concise real-life negotiation coach. Given the player's weakest line, "
                         "return JSON only: {\"why_weak\": \"one short sentence\", \"say_instead\": \"one natural line the player can actually say in real life\"}. "
-                        "Do not mention game mechanics or any secret limit."
+                        f"{lang_rule} Do not mention game mechanics or any secret limit."
                     ),
                 },
                 {
@@ -598,6 +676,7 @@ def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = F
             "weakest_quote": quote,
             "why_weak": str(payload.get("why_weak") or fallback_why),
             "say_instead": str(payload.get("say_instead") or fallback_suggestion),
+            "language_code": language_code,
         }
     except CreditLimitError:
         raise
@@ -607,4 +686,257 @@ def coach_round(scenario: dict, state: dict, history: list[dict], mock: bool = F
             "weakest_quote": quote,
             "why_weak": fallback_why,
             "say_instead": fallback_suggestion,
+            "language_code": language_code,
         }
+
+
+_FILLER_PATTERNS = (
+    "um", "uh", "erm", "like", "actually", "basically", "matlab", "yaani", "arre", "hmm",
+)
+
+
+def analyze_speech_delivery(text: str, duration_seconds: float | None = None) -> dict:
+    """Estimate pace (WPM), filler words, and hesitation signals from the player's utterance."""
+    words = re.findall(r"[a-zA-Z\u0900-\u097F0-9]+", text)
+    word_count = len(words)
+    fillers = [w.lower() for w in words if w.lower() in _FILLER_PATTERNS]
+    hesitation_count = len(fillers) + text.count("...") + len(re.findall(r"\b(\w+)\s+\1\b", text.lower()))
+    wpm: int | None = None
+    if duration_seconds and duration_seconds >= 0.8 and word_count > 0:
+        wpm = int(round(word_count / (duration_seconds / 60.0)))
+
+    if wpm is None:
+        pace_label = "Text / Fast entry"
+    elif wpm > 165:
+        pace_label = "Too fast"
+    elif wpm < 90:
+        pace_label = "Measured / Slow"
+    else:
+        pace_label = "Balanced"
+
+    if fillers:
+        summary = f"Detected filler words ({', '.join(list(dict.fromkeys(fillers))[:3])}); pause briefly before naming your price."
+    elif wpm is not None and wpm > 165:
+        summary = f"Fast delivery (~{wpm} WPM). Slowing down on your number makes the anchor land firmer."
+    elif wpm is not None and wpm < 90:
+        summary = f"Calm delivery (~{wpm} WPM) with {hesitation_count} hesitation cue(s)."
+    else:
+        summary = "Clean delivery with steady pacing and zero filler crutch."
+
+    return {
+        "word_count": word_count,
+        "duration_seconds": round(float(duration_seconds), 1) if duration_seconds else None,
+        "wpm": wpm,
+        "pace_label": pace_label,
+        "filler_words": list(dict.fromkeys(fillers)),
+        "hesitation_count": hesitation_count,
+        "summary": summary,
+    }
+
+
+def get_turn_hint(scenario: dict, state: dict, history: list[dict], mock: bool = True) -> dict:
+    """Suggest a tactical next line without touching the hidden seller limit."""
+    is_earn_more = scenario.get("direction") == "earn_more"
+    cur_price = int(state.get("price", scenario.get("opening_price", 1000)))
+    step = int(scenario.get("step", 100))
+    used = set(state.get("used_reasons") or [])
+    concessions = set(state.get("concessions") or [])
+    trick = state.get("active_trick")
+    item = str(scenario.get("item") or "this item")
+
+    next_price = cur_price + step * 2 if is_earn_more else max(step, cur_price - step * 2)
+    unused_reason = next(
+        (r for r in ("competitor", "budget", "defect", "loyalty", "bulk") if r not in used),
+        "competitor",
+    )
+    suggested_term = (
+        ("bonus" if "bonus" not in concessions else None)
+        if is_earn_more
+        else next((t for t in ("warranty", "delivery", "accessories") if t not in concessions), None)
+    )
+
+    if trick == "last_piece" or trick == "another_buyer":
+        tip = "Seller is using scarcity urgency. Stay calm, verify condition, and trade speed for ₹ off."
+    elif trick == "budget_freeze" or trick == "other_candidate":
+        tip = "They anchored on company constraints. Pivot to extra deliverables or ask for a signing bonus."
+    elif int(state.get("patience", 100)) <= 45:
+        tip = f"Patience is tight ({state.get('patience')}%). Use a polite tone and bring a fresh '{unused_reason}' reason."
+    else:
+        tip = f"Pair an unused '{unused_reason}' reason with ₹{next_price:,} — or bundle '{suggested_term or 'warranty'}'."
+
+    if is_earn_more:
+        sample = f"Market benchmarks for {item} support ₹{next_price:,}; I can commit immediately if we align there."
+    elif unused_reason == "competitor":
+        sample = f"Another shop quoted less for {item}; if you can do ₹{next_price:,} with {suggested_term or 'warranty'}, deal."
+    elif unused_reason == "budget":
+        sample = f"My cap is tight today—could we meet around ₹{next_price:,}?"
+    elif unused_reason == "defect":
+        sample = f"Looking closely at {item}, there's minor wear—₹{next_price:,} makes sense."
+    elif unused_reason == "loyalty":
+        sample = f"I buy here regularly; give me a fair regular's rate at ₹{next_price:,}."
+    else:
+        sample = f"If I add more today, can we close {item} at ₹{next_price:,}?"
+
+    return {
+        "tip": tip,
+        "suggested_reason": unused_reason,
+        "suggested_term": suggested_term,
+        "suggested_offer": next_price,
+        "sample_line": sample,
+    }
+
+
+def annotate_history_turns(scenario: dict, history: list[dict]) -> list[dict]:
+    """Generate a turn-by-turn 'What you could have said' coaching breakdown."""
+    is_earn_more = scenario.get("direction") == "earn_more"
+    step = int(scenario.get("step", 100))
+    item = str(scenario.get("item") or "this item")
+    seen_reasons: set[str] = set()
+    prev_patience = 100
+    rows: list[dict] = []
+
+    for idx, entry in enumerate(history):
+        move = entry.get("move") or {}
+        st = entry.get("state") or {}
+        cur_price = int(st.get("price", scenario.get("opening_price", 0)))
+        cur_patience = int(st.get("patience", prev_patience))
+        drop = max(0, prev_patience - cur_patience)
+        prev_patience = cur_patience
+        reason = move.get("reason")
+        term = move.get("term")
+
+        unused = [r for r in ("competitor", "budget", "loyalty", "defect", "bulk") if r not in seen_reasons]
+        alt_reason = unused[0] if unused else "competitor"
+        better_price = cur_price + step if is_earn_more else max(step, cur_price - step)
+
+        if move.get("rude"):
+            verdict = "Weak"
+            note = "Rude wording dropped patience sharply."
+            could_have_said = f"I'd really appreciate ₹{better_price:,}—based on {alt_reason}, that works cleanly for both of us."
+        elif drop >= 25:
+            verdict = "Weak"
+            note = "Extreme price jump triggered seller pushback."
+            could_have_said = f"Based on comparable quotes for {item}, could we step closer to ₹{better_price:,}?"
+        elif reason and reason in seen_reasons:
+            verdict = "Weak"
+            note = f"Repeated '{reason}' without bringing a new angle."
+            could_have_said = f"Aside from that, my {alt_reason} constraint makes ₹{better_price:,} my fair target."
+        elif reason in (None, "none", "") and st.get("offer") is not None and not move.get("accept"):
+            verdict = "Fair"
+            note = "Named a number without tying it to a concrete reason."
+            could_have_said = f"Since I'm paying immediately for {item}, let's close at ₹{better_price:,}."
+        else:
+            verdict = "Strong"
+            note = f"Good move ({reason or term or 'calibrated response'})."
+            could_have_said = (
+                f"Hold firm at ₹{better_price:,} and also ask for "
+                f"{'a signing bonus' if is_earn_more else 'free warranty/delivery'}."
+            )
+
+        if reason and reason != "none":
+            seen_reasons.add(str(reason))
+
+        rows.append({
+            "turn": idx + 1,
+            "player_text": str(entry.get("player_text") or ""),
+            "seller_text": str(entry.get("seller_text") or ""),
+            "audio_digest": str(entry.get("audio_digest") or ""),
+            "price": cur_price,
+            "patience": cur_patience,
+            "mood": str(st.get("mood") or "friendly"),
+            "verdict": verdict,
+            "note": note,
+            "could_have_said": could_have_said,
+        })
+    return rows
+
+
+def describe_to_scenario(description: str, mock: bool = False) -> dict:
+    """Turn a 1-line real-life description into custom scenario parameters."""
+    text = description.strip() or "Bargaining at a local market for ₹1500"
+    lowered = text.lower()
+    is_earn_more = any(
+        w in lowered for w in ("salary", "hike", "raise", "freelance", "retainer", "contract", "job", "offer", "fee", "ctc")
+    )
+    nums = [int(n) for n in re.findall(r"\d+", text.replace(",", "")) if int(n) >= 50]
+    opening = nums[0] if nums else (45000 if is_earn_more else 2000)
+
+    lang = "hi-IN"
+    for code, hint_words in (
+        ("en-IN", ("english", "hr", "founder", "startup", "corporate", "freelance", "salary")),
+        ("ta-IN", ("tamil", "chennai")),
+        ("te-IN", ("telugu", "hyderabad")),
+        ("kn-IN", ("kannada", "bengaluru", "bangalore")),
+        ("mr-IN", ("marathi", "pune", "mumbai")),
+        ("bn-IN", ("bengali", "kolkata")),
+    ):
+        if any(w in lowered for w in hint_words):
+            lang = code
+            break
+
+    words = [w for w in re.split(r"[^a-zA-Z0-9\u0900-\u097F]+", text) if w]
+    short_title = " ".join(words[:5]).strip() or "Custom Scenario"
+    if len(short_title) > 42:
+        short_title = short_title[:42].rstrip()
+
+    fallback = {
+        "title": short_title,
+        "seller_name": "Client / HR" if is_earn_more else "Seller",
+        "item": text[:80],
+        "direction": "earn_more" if is_earn_more else "pay_less",
+        "opening_price": opening,
+        "difficulty": "medium",
+        "tone": "firm" if is_earn_more else "conversational",
+        "language_code": lang,
+        "target_price": int(round(opening * (1.22 if is_earn_more else 0.78))),
+    }
+    if mock:
+        return fallback
+
+    try:
+        credits = estimate_credits(llm_calls=1)
+        ensure_credit_limit(credits)
+        client = get_client()
+        response = retry_api(
+            client.chat.completions_v2,
+            model="sarvam-105b-conversations",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Convert a 1-line real-life negotiation into JSON only: "
+                        '{"title": str, "seller_name": str, "item": str, "direction": "pay_less"|"earn_more", '
+                        '"opening_price": int, "difficulty": "easy"|"medium"|"hard", '
+                        '"tone": "friendly"|"conversational"|"firm"|"impatient", '
+                        '"language_code": "hi-IN"|"en-IN"|"ta-IN"|"te-IN"|"kn-IN"|"bn-IN"|"mr-IN", "target_price": int}.'
+                    ),
+                },
+                {"role": "user", "content": text},
+            ],
+            temperature=0.2,
+            max_tokens=180,
+        )
+        log_cost({
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "use": "chat:sarvam-105b-describe",
+            "estimated_credits": credits,
+        })
+        payload = json.loads(_strip_code_fences(response.choices[0].message.content))
+        direction = payload.get("direction") if payload.get("direction") in ("pay_less", "earn_more") else fallback["direction"]
+        op = max(10, int(payload.get("opening_price") or opening))
+        tp = max(10, int(payload.get("target_price") or fallback["target_price"]))
+        return {
+            "title": str(payload.get("title") or fallback["title"])[:60],
+            "seller_name": str(payload.get("seller_name") or fallback["seller_name"])[:40],
+            "item": str(payload.get("item") or fallback["item"])[:100],
+            "direction": direction,
+            "opening_price": op,
+            "difficulty": payload.get("difficulty") if payload.get("difficulty") in ("easy", "medium", "hard") else "medium",
+            "tone": str(payload.get("tone") or fallback["tone"])[:24],
+            "language_code": str(payload.get("language_code") or fallback["language_code"]),
+            "target_price": tp,
+        }
+    except CreditLimitError:
+        raise
+    except Exception:
+        return fallback

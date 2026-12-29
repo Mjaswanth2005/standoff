@@ -4,54 +4,66 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BorderBeam } from "border-beam";
 import {
   ArrowUp,
-  BarChart3,
   Check,
   ChevronDown,
   CornerDownLeft,
   Download,
   Footprints,
+  Lightbulb,
   MessageSquareQuote,
   Mic,
+  PhoneCall,
   Plus,
   RotateCcw,
   Share2,
   ShieldAlert,
+  Sliders,
   Square,
   Target,
   ThumbsDown,
   ThumbsUp,
+  Timer,
   Trophy,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { AudioPlayer } from "@/components/AudioPlayer";
+import { BackgroundAmbience, type AmbienceKind } from "@/components/BackgroundAmbience";
 import { CreateScenarioModal } from "@/components/CreateScenarioModal";
 import { EnergyMeshCanvas } from "@/components/EnergyMeshCanvas";
 import { MOOD_THEME, MoodOrb } from "@/components/MoodOrb";
 import { NegotiationFeed } from "@/components/NegotiationFeed";
-import { RatingsModal } from "@/components/RatingsModal";
 import { ReportCard } from "@/components/ReportCard";
 import { ScenarioSidebar } from "@/components/ScenarioSidebar";
+import { SocialHubModal } from "@/components/SocialHubModal";
+import { ToolkitModal } from "@/components/ToolkitModal";
 import { VoiceLoader } from "@/components/VoiceLoader";
 import {
   clearProgress,
+  deleteCustomScenario,
   emptyProgress,
   loadProgress,
   recordMistakeProgress,
   recordRoundProgress,
+  saveCustomScenario,
   summarizeProgress,
+  unlockAllLevels,
   type ProgressStore,
 } from "@/lib/progress";
 import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
 import type {
   CustomScenarioConfig,
+  DailyChallengeInfo,
   GameState,
   LiveCoachFeedback,
   ReportCard as ReportCardType,
   Scenario,
+  SpeakingFeedback,
   TurnEntry,
+  TurnHint,
 } from "@/lib/types";
 import { startWavRecorder, type ActiveRecorder } from "@/lib/wavRecorder";
 
@@ -59,13 +71,22 @@ const PAY_LESS_STARTERS = [
   { label: "Competitor quote", text: "Another shop quoted much less (competitor)" },
   { label: "Tight budget", text: "My budget is really tight right now" },
   { label: "Point out defect", text: "There is a defect here, please reduce the price" },
+  { label: "Ask free warranty", text: "Include a free warranty and home delivery at a fair price" },
 ];
 
 const EARN_MORE_STARTERS = [
   { label: "Competing offer", text: "I have another competitor offer paying more" },
   { label: "Loyalty & commitment", text: "With my loyalty and skills, I expect a higher offer" },
   { label: "Extra responsibilities", text: "I can take on bulk extra scope for a better salary" },
+  { label: "Joining bonus", text: "Add a signing bonus to bridge the package gap" },
 ];
+
+const TRICK_LABELS: Record<string, string> = {
+  last_piece: "Trick: Last piece urgency",
+  another_buyer: "Trick: Another buyer waiting",
+  budget_freeze: "Trick: Fixed budget cap",
+  other_candidate: "Trick: Competing candidate",
+};
 
 const MAX_RECORD_SECONDS = 30;
 
@@ -76,15 +97,38 @@ export default function HomePage() {
   const [customConfig, setCustomConfig] = useState<CustomScenarioConfig | null>(null);
   const [targetPrice, setTargetPrice] = useState<number | null>(null);
   const [targetInput, setTargetInput] = useState<string>("");
-  const [friendChallenge, setFriendChallenge] = useState<{ name: string; score: number } | null>(null);
+  const [friendChallenge, setFriendChallenge] = useState<{
+    name: string;
+    score: number;
+    price?: number | null;
+  } | null>(null);
 
   const [mock, setMock] = useState<boolean>(false);
   const [showMockToggle, setShowMockToggle] = useState<boolean>(false);
   const [downloadEnabled, setDownloadEnabled] = useState<boolean>(false);
   const [v4ProConfigured, setV4ProConfigured] = useState<boolean>(false);
-  const [ratingsOpen, setRatingsOpen] = useState<boolean>(false);
+  const [hubOpen, setHubOpen] = useState<boolean>(false);
+  const [hubTab, setHubTab] = useState<"leaderboard" | "daily" | "ratings">("leaderboard");
+  const [toolkitOpen, setToolkitOpen] = useState<boolean>(false);
+  const [toolkitTab, setToolkitTab] = useState<"tactics" | "builder" | "voice">("tactics");
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [dailyChallenge, setDailyChallenge] = useState<DailyChallengeInfo | null>(null);
+  const [isDailyRound, setIsDailyRound] = useState<boolean>(false);
+  const [activeDrill, setActiveDrill] = useState<string | null>(null);
+
+  const [backupOption, setBackupOption] = useState<string>("");
+  const [speakerOverride, setSpeakerOverride] = useState<string>("");
+  const [paceMultiplier, setPaceMultiplier] = useState<number>(1.0);
+  const [coachLanguage, setCoachLanguage] = useState<string>("en-IN");
+  const [ambience, setAmbience] = useState<AmbienceKind>("off");
+  const [handsFreeMode, setHandsFreeMode] = useState<boolean>(false);
+  const [pressureEnabled, setPressureEnabled] = useState<boolean>(false);
+  const [pressureLeft, setPressureLeft] = useState<number>(20);
+  const [turnHint, setTurnHint] = useState<TurnHint | null>(null);
+  const [loadingHint, setLoadingHint] = useState<boolean>(false);
+  const [speakingFeedback, setSpeakingFeedback] = useState<SpeakingFeedback | null>(null);
+  const lastDurationRef = useRef<number | null>(null);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
@@ -196,6 +240,10 @@ export default function HomePage() {
       setUnranked(false);
       setSellerAudioDone(true);
       setFeedbackSentTurns({});
+      setTurnHint(null);
+      setSpeakingFeedback(null);
+      setPressureLeft(20);
+      lastDurationRef.current = null;
       try {
         const res = await fetch("/api/game/start", {
           method: "POST",
@@ -205,6 +253,10 @@ export default function HomePage() {
             custom_scenario: opts.custom ?? null,
             target_price: opts.target ?? null,
             mock: opts.useMock,
+            speaker_override: speakerOverride || null,
+            pace_multiplier: paceMultiplier,
+            coach_language: coachLanguage,
+            backup_option: backupOption,
           }),
         });
         const data = await res.json();
@@ -224,7 +276,7 @@ export default function HomePage() {
         setBusy(false);
       }
     },
-    []
+    [stopCoachSpeech, speakerOverride, paceMultiplier, coachLanguage, backupOption]
   );
 
   useEffect(() => {
@@ -236,12 +288,14 @@ export default function HomePage() {
         const sharedRaw = params.get("s");
         const shared = sharedRaw ? decodeSharePayload(sharedRaw) : null;
 
-        const [healthRes, scenRes] = await Promise.all([
+        const [healthRes, scenRes, dailyRes] = await Promise.all([
           fetch("/api/health"),
           fetch("/api/scenarios"),
+          fetch("/api/daily"),
         ]);
         const health = await healthRes.json();
         const scenList: Scenario[] = await scenRes.json();
+        const dailyJson: DailyChallengeInfo | null = dailyRes.ok ? await dailyRes.json() : null;
         if (cancelled) return;
 
         const defaultMock = !health.has_api_key || params.get("mock") === "1";
@@ -250,12 +304,14 @@ export default function HomePage() {
         setDownloadEnabled(Boolean(health.download_enabled));
         setV4ProConfigured(Boolean(health.v4_pro_configured));
         setScenarios(scenList);
+        if (dailyJson) setDailyChallenge(dailyJson);
         setInitialized(true);
 
         if (shared?.friendScore !== null && shared?.friendScore !== undefined) {
           setFriendChallenge({
             name: shared.friendName || "A friend",
             score: shared.friendScore,
+            price: shared.friendPrice ?? null,
           });
         }
         if (shared?.targetPrice) {
@@ -308,9 +364,10 @@ export default function HomePage() {
     setBusy(true);
     setErrorMsg(null);
     try {
-      const wavBlob = await rec.stop();
+      const { blob, durationSeconds } = await rec.stop();
+      lastDurationRef.current = durationSeconds;
       const form = new FormData();
-      form.append("file", wavBlob, "reply.wav");
+      form.append("file", blob, "reply.wav");
       form.append("mock", String(useMock));
       if (stoken) form.append("session_token", stoken);
       const res = await fetch(`/api/game/${sid}/transcribe`, {
@@ -365,7 +422,17 @@ export default function HomePage() {
     try {
       setErrorMsg(null);
       stopCoachSpeech();
-      const rec = await startWavRecorder();
+      // Interrupting seller speech immediately when tapping mic
+      setSellerAudioDone(true);
+      const rec = await startWavRecorder(
+        handsFreeMode
+          ? {
+              onSilenceDetected: () => {
+                void stopAndTranscribe();
+              },
+            }
+          : undefined
+      );
       recorderRef.current = rec;
       setRecordSeconds(0);
       setRecording(true);
@@ -374,15 +441,32 @@ export default function HomePage() {
     }
   };
 
+  const fetchTurnHint = async () => {
+    if (!sessionId || busy) return;
+    setLoadingHint(true);
+    try {
+      const res = await fetch(`/api/game/${sessionId}/hint`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_token: sessionToken, mock }),
+      });
+      if (res.ok) setTurnHint(await res.json());
+    } finally {
+      setLoadingHint(false);
+    }
+  };
+
   const submitTurn = async (options?: {
     textOverride?: string;
     directAction?: "accept" | "walk_away";
     bypassCoach?: boolean;
+    timeout?: boolean;
   }) => {
     if (!sessionId) return;
     const directAction = options?.directAction;
+    const isTimeout = Boolean(options?.timeout);
     const text = (options?.textOverride ?? (heardText.trim() || typedText.trim())).trim();
-    if (!text && !directAction) {
+    if (!text && !directAction && !isTimeout) {
       setErrorMsg("Record your voice or type an offer first.");
       return;
     }
@@ -409,9 +493,13 @@ export default function HomePage() {
           session_token: sessionToken,
           direct_action: directAction ?? null,
           target_price: currentTurn === 0 ? effectiveTarget : null,
-          intervene_on_mistake: coachInterveneEnabled && !options?.bypassCoach,
+          intervene_on_mistake: coachInterveneEnabled && !options?.bypassCoach && !isTimeout,
+          timeout: isTimeout,
+          duration_seconds: lastDurationRef.current,
+          coach_language: coachLanguage,
         }),
       });
+      lastDurationRef.current = null;
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Turn failed");
       if (data.uncertain) {
@@ -419,6 +507,9 @@ export default function HomePage() {
         return;
       }
       if (data.session_token) setSessionToken(data.session_token);
+      if (data.speaking_feedback) setSpeakingFeedback(data.speaking_feedback);
+      setTurnHint(null);
+      setPressureLeft(20);
       if (data.coach?.mistake_type && !options?.bypassCoach) {
         setProgressStore(recordMistakeProgress(data.coach.mistake_type));
       }
@@ -456,6 +547,8 @@ export default function HomePage() {
             score: data.report_card.score,
             status: data.report_card.status,
             unranked: Boolean(data.report_card.unranked || data.unranked),
+            concessionsCount: (data.report_card.concessions ?? []).length,
+            isDaily: isDailyRound,
           })
         );
       }
@@ -527,13 +620,18 @@ export default function HomePage() {
     if (!res.ok) throw new Error(data.detail || "Could not save score");
   };
 
-  const shareScenarioLink = async (friendName?: string, friendScore?: number) => {
+  const shareScenarioLink = async (
+    friendName?: string,
+    friendScore?: number,
+    friendPrice?: number
+  ) => {
     const token = encodeSharePayload({
       scenarioId: customConfig ? undefined : selectedId,
       custom: customConfig ?? undefined,
       targetPrice,
       friendName: friendName ?? null,
       friendScore: friendScore ?? null,
+      friendPrice: friendPrice ?? null,
     });
     const shareUrl = `${window.location.origin}/?s=${token}`;
     if (navigator.share && friendScore !== undefined) {
@@ -585,27 +683,124 @@ export default function HomePage() {
     activeScenario?.direction === "earn_more" ? EARN_MORE_STARTERS : PAY_LESS_STARTERS;
   const progressSummary = summarizeProgress(progressStore);
 
+  useEffect(() => {
+    if (
+      !pressureEnabled ||
+      gameState?.status !== "playing" ||
+      busy ||
+      recording ||
+      Boolean(liveCoach?.intervened)
+    ) {
+      return;
+    }
+    const t = window.setInterval(() => {
+      setPressureLeft((prev) => {
+        if (prev <= 1) {
+          void submitTurn({ timeout: true });
+          return 20;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pressureEnabled, gameState?.status, busy, recording, liveCoach?.intervened, sessionId]);
+
+  const startDailyChallengeRound = () => {
+    if (!dailyChallenge) return;
+    setCustomConfig(null);
+    setFriendChallenge(null);
+    setActiveDrill(null);
+    setIsDailyRound(true);
+    setSelectedId(dailyChallenge.challenge.scenario_id);
+    setTargetPrice(dailyChallenge.challenge.target_price);
+    setTargetInput(String(dailyChallenge.challenge.target_price));
+    void startRound({
+      scenarioId: dailyChallenge.challenge.scenario_id,
+      target: dailyChallenge.challenge.target_price,
+      useMock: mock,
+    });
+  };
+
+  const startMistakeDrill = (mistakeType: string) => {
+    setCustomConfig(null);
+    setFriendChallenge(null);
+    setIsDailyRound(false);
+    setActiveDrill(mistakeType);
+    setSelectedId("scooter");
+    setTargetPrice(null);
+    setTargetInput("");
+    void startRound({ scenarioId: "scooter", target: null, useMock: mock });
+  };
+
   // Enforce one dominant active BorderBeam per viewport
   const passageBeamActive = busy || isSpeaking;
   const micBeamActive = recording && !passageBeamActive;
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#090A0D] text-[#F5F5F2]">
+      <BackgroundAmbience kind={ambience} />
       <CreateScenarioModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onStartCustom={(config, target) => {
+        onStartCustom={(config, target, saveLib) => {
+          if (saveLib) {
+            setProgressStore(saveCustomScenario(config, target));
+          }
           setCustomConfig(config);
           setFriendChallenge(null);
+          setIsDailyRound(false);
+          setActiveDrill(null);
           setTargetPrice(target);
           setTargetInput(target ? String(target) : "");
           startRound({ custom: config, target, useMock: mock });
         }}
       />
-      <RatingsModal
-        open={ratingsOpen}
+      <ToolkitModal
+        open={toolkitOpen}
+        initialTab={toolkitTab}
+        mock={mock}
+        backupOption={backupOption}
+        speakerOverride={speakerOverride}
+        paceMultiplier={paceMultiplier}
+        coachLanguage={coachLanguage}
+        ambience={ambience}
+        savedScenarios={progressSummary.savedScenarios}
+        onChangeBackupOption={setBackupOption}
+        onChangeSpeakerOverride={setSpeakerOverride}
+        onChangePaceMultiplier={setPaceMultiplier}
+        onChangeCoachLanguage={setCoachLanguage}
+        onChangeAmbience={setAmbience}
+        onLaunchCustom={(cfg, target) => {
+          setCustomConfig(cfg);
+          setFriendChallenge(null);
+          setIsDailyRound(false);
+          setActiveDrill(null);
+          setTargetPrice(target);
+          setTargetInput(target ? String(target) : "");
+          void startRound({ custom: cfg, target, useMock: mock });
+        }}
+        onSaveCustom={(cfg, target) => setProgressStore(saveCustomScenario(cfg, target))}
+        onDeleteSaved={(id) => setProgressStore(deleteCustomScenario(id))}
+        onApplyAndRestart={() =>
+          startRound({
+            scenarioId: selectedId,
+            custom: customConfig,
+            target: targetPrice,
+            useMock: mock,
+          })
+        }
+        onClose={() => setToolkitOpen(false)}
+      />
+      <SocialHubModal
+        open={hubOpen}
+        initialTab={hubTab}
         v4ProConfigured={v4ProConfigured}
-        onClose={() => setRatingsOpen(false)}
+        scenarios={scenarios}
+        daily={dailyChallenge}
+        progress={progressSummary}
+        onStartDaily={startDailyChallengeRound}
+        onClose={() => setHubOpen(false)}
       />
 
       {/* Full-Bleed Top Studio Header */}
@@ -765,12 +960,27 @@ export default function HomePage() {
             </button>
             <button
               type="button"
-              onClick={() => setRatingsOpen(true)}
-              aria-label="Open voice ratings summary"
-              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-2.5 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
+              onClick={() => {
+                setToolkitTab("tactics");
+                setToolkitOpen(true);
+              }}
+              aria-label="Open negotiation toolkit and voice customization"
+              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-2.5 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#E8FF47]/50 hover:text-white"
             >
-              <BarChart3 className="h-3.5 w-3.5 text-[#E8FF47]" />
-              <span className="hidden sm:inline">Ratings</span>
+              <Sliders className="h-3.5 w-3.5 text-[#E8FF47]" />
+              <span className="hidden sm:inline">Toolkit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHubTab("leaderboard");
+                setHubOpen(true);
+              }}
+              aria-label="Open leaderboard, daily challenge, and ratings"
+              className="flex items-center gap-1.5 rounded-lg border border-[#272A33] bg-[#12141A] px-2.5 py-1.5 text-xs font-medium text-[#D4D6DC] transition hover:border-[#E8FF47]/50 hover:text-white"
+            >
+              <Trophy className="h-3.5 w-3.5 text-[#E8FF47]" />
+              <span className="hidden sm:inline">Arena Hub</span>
             </button>
             {downloadEnabled && (
               <button
@@ -876,15 +1086,30 @@ export default function HomePage() {
             isCustomActive={Boolean(customConfig)}
             busy={busy}
             progress={progressSummary}
+            daily={dailyChallenge}
             onSelect={(id) => {
               setCustomConfig(null);
               setFriendChallenge(null);
+              setIsDailyRound(false);
+              setActiveDrill(null);
               setSelectedId(id);
               setTargetPrice(null);
               setTargetInput("");
               startRound({ scenarioId: id, target: null, useMock: mock });
             }}
+            onStartDaily={startDailyChallengeRound}
             onOpenCreate={() => setCreateOpen(true)}
+            onLaunchSaved={(saved) => {
+              setCustomConfig(saved.config);
+              setFriendChallenge(null);
+              setIsDailyRound(false);
+              setActiveDrill(null);
+              setTargetPrice(saved.targetPrice);
+              setTargetInput(saved.targetPrice ? String(saved.targetPrice) : "");
+              void startRound({ custom: saved.config, target: saved.targetPrice, useMock: mock });
+            }}
+            onStartDrill={startMistakeDrill}
+            onUnlockAll={() => setProgressStore(unlockAllLevels())}
             onClearProgress={() => setProgressStore(clearProgress())}
           />
         </div>
@@ -924,7 +1149,23 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Flat, Clean Counterparty Stage (zero nested card-in-card boxes) */}
+            {activeDrill && gameState?.status === "playing" && (
+              <div className="flex items-center justify-between rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+                <span className="flex items-center gap-2 font-medium">
+                  <Zap className="h-4 w-4" />
+                  Focused Drill: Practise fixing &ldquo;{activeDrill.replace(/_/g, " ")}&rdquo; on every turn
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveDrill(null)}
+                  className="text-[11px] underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {/* Flat, Clean Counterparty Stage */}
             {activeScenario && gameState && (
               <div className="rounded-2xl border border-[#1C1E24] bg-[#12141A]/85 p-5 backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1060,9 +1301,34 @@ export default function HomePage() {
                     <span className="font-semibold capitalize text-[#9BA0AA]">
                       {activeScenario.seller_name} says
                     </span>
-                    <span className="font-medium" style={{ color: moodTheme.accent }}>
-                      {moodTheme.label}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {gameState.active_trick && (
+                        <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                          {TRICK_LABELS[gameState.active_trick] ?? gameState.active_trick}
+                        </span>
+                      )}
+                      {gameState.concessions?.map((c) => (
+                        <span
+                          key={c}
+                          className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold capitalize text-emerald-300"
+                        >
+                          +{c}
+                        </span>
+                      ))}
+                      {isSpeaking && (
+                        <button
+                          type="button"
+                          onClick={toggleRecording}
+                          className="flex items-center gap-1 rounded-full border border-[#E8FF47]/45 bg-[#E8FF47]/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#E8FF47]"
+                        >
+                          <Mic className="h-2.5 w-2.5" />
+                          Interrupt
+                        </button>
+                      )}
+                      <span className="font-medium" style={{ color: moodTheme.accent }}>
+                        {moodTheme.label}
+                      </span>
+                    </div>
                   </div>
 
                   {busy ? (
@@ -1238,6 +1504,19 @@ export default function HomePage() {
               </div>
             )}
 
+            {speakingFeedback && gameState?.status === "playing" && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1C1E24] bg-[#12141A]/90 px-4 py-2 text-[11px] text-[#9BA0AA]">
+                <span>
+                  <strong className="mr-1.5 text-[#D4D6DC]">Delivery:</strong>
+                  {speakingFeedback.summary}
+                </span>
+                <span className="font-mono-num shrink-0 text-[#D4D6DC]">
+                  {speakingFeedback.wpm ? `${speakingFeedback.wpm} WPM · ` : ""}
+                  {speakingFeedback.pace_label}
+                </span>
+              </div>
+            )}
+
             {uncertainMsg && (
               <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
                 {uncertainMsg}
@@ -1257,6 +1536,7 @@ export default function HomePage() {
                 coachVoiceEnabled={coachVoiceEnabled}
                 canRetryLastTurn={history.length > 0}
                 retrying={retrying}
+                friendChallenge={friendChallenge}
                 onRetryLastTurn={retryLastTurn}
                 onSaveScore={saveScore}
                 onPlayAgain={() =>
@@ -1276,22 +1556,96 @@ export default function HomePage() {
           {gameState?.status === "playing" && (
             <div className="relative z-10 border-t border-[#1C1E24] bg-[#0D0E12]/95 p-4 backdrop-blur-xl sm:px-6">
               <div className="space-y-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {starters.map((t) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {starters.map((t) => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setHeardText("");
+                          setTypedText(t.text);
+                        }}
+                        className="rounded-full border border-[#272A33] bg-[#12141A] px-3 py-1 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs">
                     <button
-                      key={t.label}
                       type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setHeardText("");
-                        setTypedText(t.text);
-                      }}
-                      className="rounded-full border border-[#272A33] bg-[#12141A] px-3 py-1 text-xs font-medium text-[#D4D6DC] transition hover:border-[#3A3F4C] hover:text-white"
+                      disabled={busy || loadingHint}
+                      onClick={fetchTurnHint}
+                      className="flex items-center gap-1 rounded-full border border-[#E8FF47]/35 bg-[#E8FF47]/10 px-2.5 py-1 text-[11px] font-semibold text-[#E8FF47] hover:bg-[#E8FF47]/20"
                     >
-                      {t.label}
+                      <Lightbulb className="h-3 w-3" />
+                      {loadingHint ? "..." : "Hint"}
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setHandsFreeMode((v) => !v)}
+                      aria-pressed={handsFreeMode}
+                      title="Auto-stop mic when you pause speaking"
+                      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                        handsFreeMode
+                          ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                          : "border-[#272A33] bg-[#12141A] text-[#9BA0AA]"
+                      }`}
+                    >
+                      <PhoneCall className="h-3 w-3" />
+                      Call
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPressureEnabled((v) => !v);
+                        setPressureLeft(20);
+                      }}
+                      aria-pressed={pressureEnabled}
+                      title="20s turn pressure countdown"
+                      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono-num text-[11px] font-semibold ${
+                        pressureEnabled
+                          ? "border-red-400/45 bg-red-500/15 text-red-200"
+                          : "border-[#272A33] bg-[#12141A] text-[#9BA0AA]"
+                      }`}
+                    >
+                      <Timer className="h-3 w-3" />
+                      {pressureEnabled ? `${pressureLeft}s` : "Timer"}
+                    </button>
+                  </div>
                 </div>
+
+                {turnHint && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E8FF47]/35 bg-[#12141A] px-3.5 py-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-semibold text-[#E8FF47]">Hint: </span>
+                      <span className="text-[#D4D6DC]">{turnHint.tip}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeardText("");
+                          setTypedText(turnHint.sample_line);
+                          setTurnHint(null);
+                        }}
+                        className="rounded-lg bg-[#E8FF47] px-2.5 py-1 text-[11px] font-bold text-[#090A0D]"
+                      >
+                        Fill ₹{turnHint.suggested_offer.toLocaleString("en-IN")} Line
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTurnHint(null)}
+                        aria-label="Close hint"
+                        className="text-[#9BA0AA] hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {heardText && (
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
