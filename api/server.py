@@ -353,6 +353,7 @@ def _safe_speak(
     allow_pro_speaker: bool = True,
     pace_multiplier: float = 1.0,
     speaker_override: str | None = None,
+    tone: str | None = None,
 ) -> tuple[str | None, str | None]:
     if mock:
         return None, None
@@ -365,6 +366,7 @@ def _safe_speak(
             allow_pro_speaker=allow_pro_speaker,
             pace_multiplier=pace_multiplier,
             speaker_override=speaker_override,
+            tone=tone,
         )
         if os.getenv("VERCEL"):
             encoded = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -555,6 +557,7 @@ def start_game(req: StartRequest) -> dict:
         language_code=scenario.get("language_code", "hi-IN"),
         pace_multiplier=pace_mult,
         speaker_override=speaker_override,
+        tone=scenario.get("tone"),
     )
     opening_audio_digest = (
         audio_url.rsplit("/", 1)[-1] if audio_url and audio_url.startswith("/api/audio/") else ""
@@ -771,7 +774,8 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
                 if session_id in _SESSIONS:
                     _SESSIONS[session_id]["game_counted"] = True
 
-        line = write_line(scenario, next_state, mock=req.mock, player_said=player_text, move=move)
+        actor_scenario = {**scenario, "speaker": speaker_override} if speaker_override else scenario
+        line = write_line(actor_scenario, next_state, mock=req.mock, player_said=player_text, move=move)
         audio_url, audio_warning = _safe_speak(
             line,
             next_state["mood"],
@@ -780,6 +784,7 @@ def play_turn(session_id: str, req: TurnRequest) -> dict:
             language_code=scenario.get("language_code", "hi-IN"),
             pace_multiplier=pace_mult,
             speaker_override=speaker_override,
+            tone=scenario.get("tone"),
         )
         coach_audio_url = None
         coach_audio_warning = None

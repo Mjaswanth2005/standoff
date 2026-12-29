@@ -49,6 +49,15 @@ def coach_speaker_for(scenario: dict | None = None, language_code: str | None = 
     return "roopa_en_conversational"
 
 
+_TONE_PROSODY = {
+    "friendly": (0.0, 0.03, 0.05),
+    "polite": (-0.05, 0.01, 0.0),
+    "firm": (-0.04, -0.06, -0.08),
+    "skeptical": (-0.06, -0.03, 0.06),
+    "impatient": (0.14, -0.08, 0.15),
+}
+
+
 def speak(
     text: str,
     mood: str,
@@ -57,6 +66,7 @@ def speak(
     allow_pro_speaker: bool = True,
     pace_multiplier: float = 1.0,
     speaker_override: str | None = None,
+    tone: str | None = None,
 ) -> Path:
     all_moods = moods()
     default_profile = {"pace": 0.96, "pitch": 0.0, "temperature": 0.65} if mood == "coach" else all_moods["friendly"]
@@ -67,10 +77,11 @@ def speak(
     if allow_pro_speaker and os.getenv("BULBUL_PRO_SPEAKER"):
         speaker = os.getenv("BULBUL_PRO_SPEAKER")
 
-    raw_pace = float(mood_settings["pace"]) * float(pace_multiplier or 1.0)
+    pace_delta, pitch_delta, temp_delta = _TONE_PROSODY.get((tone or "").lower(), (0.0, 0.0, 0.0))
+    raw_pace = (float(mood_settings["pace"]) + pace_delta) * float(pace_multiplier or 1.0)
     pace = max(0.5, min(2.0, round(raw_pace, 2)))
-    pitch = float(mood_settings["pitch"])
-    temperature = float(mood_settings["temperature"])
+    pitch = max(-0.5, min(0.5, round(float(mood_settings["pitch"]) + pitch_delta, 2)))
+    temperature = max(0.01, min(1.0, round(float(mood_settings["temperature"]) + temp_delta, 2)))
     tts_lang = "hi-IN" if (language_code == "hi-IN" or "enhi" in speaker) else language_code
     path = speech_cache_path(text, mood, speaker, model, pace, pitch, temperature, tts_lang)
     if path.exists():

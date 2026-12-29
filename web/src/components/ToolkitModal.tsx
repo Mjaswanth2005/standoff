@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   BookOpen,
   Bookmark,
@@ -12,7 +12,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import type { AmbienceKind } from "@/components/BackgroundAmbience";
+import { unlockAmbienceAudio, type AmbienceKind } from "@/components/BackgroundAmbience";
 import type { CustomScenarioConfig, SavedCustomScenario } from "@/lib/types";
 
 const SELLER_VOICES = [
@@ -77,12 +77,14 @@ export function ToolkitModal({
   paceMultiplier,
   coachLanguage,
   ambience,
+  ambienceVolume,
   savedScenarios,
   onChangeBackupOption,
   onChangeSpeakerOverride,
   onChangePaceMultiplier,
   onChangeCoachLanguage,
   onChangeAmbience,
+  onChangeAmbienceVolume,
   onLaunchCustom,
   onSaveCustom,
   onDeleteSaved,
@@ -97,12 +99,14 @@ export function ToolkitModal({
   paceMultiplier: number;
   coachLanguage: string;
   ambience: AmbienceKind;
+  ambienceVolume: number;
   savedScenarios: SavedCustomScenario[];
   onChangeBackupOption: (val: string) => void;
   onChangeSpeakerOverride: (val: string) => void;
   onChangePaceMultiplier: (val: number) => void;
   onChangeCoachLanguage: (val: string) => void;
   onChangeAmbience: (val: AmbienceKind) => void;
+  onChangeAmbienceVolume: (val: number) => void;
   onLaunchCustom: (cfg: CustomScenarioConfig, targetPrice: number | null) => void;
   onSaveCustom: (cfg: CustomScenarioConfig, targetPrice: number | null) => void;
   onDeleteSaved: (id: string) => void;
@@ -114,6 +118,10 @@ export function ToolkitModal({
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   const [preview, setPreview] = useState<(CustomScenarioConfig & { target_price?: number }) | null>(null);
+
+  useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
 
   if (!open) return null;
 
@@ -374,7 +382,18 @@ export function ToolkitModal({
           <div className="mt-4 space-y-4 text-xs">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-[#1C1E24] bg-[#090A0D] p-3.5">
-                <label className="block font-semibold text-[#F5F5F2]">Seller Voice</label>
+                <div className="flex items-center justify-between">
+                  <label className="block font-semibold text-[#F5F5F2]">Seller Voice</label>
+                  {speakerOverride && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeSpeakerOverride("")}
+                      className="text-[10px] font-semibold text-[#E8FF47] hover:underline"
+                    >
+                      Use scenario default
+                    </button>
+                  )}
+                </div>
                 <p className="mt-0.5 text-[11px] text-[#9BA0AA]">
                   Override the preset voice (ignored if Bulbul Pro locks one team speaker).
                 </p>
@@ -446,7 +465,10 @@ export function ToolkitModal({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => onChangeAmbience(opt.id)}
+                      onClick={() => {
+                        unlockAmbienceAudio();
+                        onChangeAmbience(opt.id);
+                      }}
                       className={`rounded-lg border py-1.5 font-semibold transition ${
                         ambience === opt.id
                           ? "border-[#E8FF47] bg-[#E8FF47] text-[#090A0D]"
@@ -457,6 +479,28 @@ export function ToolkitModal({
                     </button>
                   ))}
                 </div>
+                {ambience !== "off" && (
+                  <div className="mt-2.5">
+                    <div className="flex items-center justify-between text-[10px] text-[#9BA0AA]">
+                      <span>Environment Volume</span>
+                      <span className="font-mono-num text-[#E8FF47]">
+                        {Math.round(ambienceVolume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.15"
+                      max="1.0"
+                      step="0.05"
+                      value={ambienceVolume}
+                      onChange={(e) => {
+                        unlockAmbienceAudio();
+                        onChangeAmbienceVolume(Number(e.target.value));
+                      }}
+                      className="mt-1 w-full accent-[#E8FF47]"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

@@ -2,6 +2,7 @@ import random
 
 from src.engine import (
     apply_move,
+    create_custom_scenario,
     create_state,
     daily_challenge,
     load_scenario,
@@ -208,3 +209,31 @@ def test_skill_scores_and_daily_challenge():
     skills = skill_scores(SCENARIO, state, history)
     assert set(skills.keys()) == {"opening", "reasons", "tone", "walking_away"}
     assert all(0 <= v <= 100 for v in skills.values())
+
+
+def test_custom_scenario_tone_drives_opening_and_ongoing_mood():
+    friendly = create_custom_scenario({
+        "title": "Friendly Deal",
+        "seller_name": "shopkeeper",
+        "item": "jacket",
+        "opening_price": 2000,
+        "tone": "friendly",
+        "language_code": "en-IN",
+        "seller_gender": "male",
+    })
+    impatient = create_custom_scenario({
+        "title": "Impatient Deal",
+        "seller_name": "shopkeeper",
+        "item": "jacket",
+        "opening_price": 2000,
+        "tone": "impatient",
+        "language_code": "en-IN",
+        "seller_gender": "male",
+    })
+    assert friendly["opening_line"] != impatient["opening_line"]
+    assert friendly["speaker"] == "dev_en_conversational"
+
+    f1 = apply_move(friendly, create_state(friendly), {"reason": "budget", "offer": 1800})
+    i1 = apply_move(impatient, create_state(impatient), {"reason": "budget", "offer": 1800})
+    assert f1["mood"] == "friendly"
+    assert i1["mood"] == "annoyed"

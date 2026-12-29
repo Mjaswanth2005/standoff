@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
+import { unlockAmbienceAudio, type AmbienceKind } from "@/components/BackgroundAmbience";
 import type { CustomScenarioConfig } from "@/lib/types";
 
 const LANGUAGES = [
@@ -20,10 +21,14 @@ const LANGUAGES = [
 
 export function CreateScenarioModal({
   open,
+  ambience = "off",
+  onChangeAmbience,
   onClose,
   onStartCustom,
 }: {
   open: boolean;
+  ambience?: AmbienceKind;
+  onChangeAmbience?: (val: AmbienceKind) => void;
   onClose: () => void;
   onStartCustom: (
     config: CustomScenarioConfig,
@@ -47,6 +52,7 @@ export function CreateScenarioModal({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (ambience !== "off") unlockAmbienceAudio();
     const openNum = Math.max(50, Number(openingPrice) || 2000);
     const targetNum = Number(targetPrice);
     onStartCustom(
@@ -225,6 +231,37 @@ export function CreateScenarioModal({
               </select>
             </div>
           </div>
+
+          {onChangeAmbience && (
+            <div>
+              <label className="block text-xs font-medium text-[#9BA0AA]">Environment Sound</label>
+              <div className="mt-1 grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "off", label: "Quiet" },
+                    { id: "market", label: "Market" },
+                    { id: "traffic", label: "Traffic" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      unlockAmbienceAudio();
+                      onChangeAmbience(opt.id);
+                    }}
+                    className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
+                      ambience === opt.id
+                        ? "border-[#E8FF47] bg-[#E8FF47] text-[#090A0D]"
+                        : "border-[#272A33] bg-[#090A0D] text-[#D4D6DC] hover:text-white"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <label className="flex items-center gap-2 text-xs text-[#D4D6DC]">
             <input

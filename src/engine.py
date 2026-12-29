@@ -95,17 +95,41 @@ def create_custom_scenario(config: Mapping) -> dict:
     speaker = _LANGUAGE_SPEAKERS[language_code][gender]
 
     if language_code == "en-IN":
-        opening_line = (
-            f"We can offer ₹{opening:,} for {item}."
-            if direction == "earn_more"
-            else f"For {item}, the price is ₹{opening:,}."
-        )
+        if direction == "earn_more":
+            by_tone = {
+                "friendly": f"Hi! We'd love to work together — we can offer ₹{opening:,} for {item}.",
+                "polite": f"Good day. For {item}, we are pleased to offer ₹{opening:,}.",
+                "firm": f"For {item}, our standard offer is ₹{opening:,}.",
+                "skeptical": f"For {item}, we can start at ₹{opening:,} — tell us why it should be higher.",
+                "impatient": f"Let's keep this quick — {item} pays ₹{opening:,}.",
+            }
+        else:
+            by_tone = {
+                "friendly": f"Hey there! Happy to help — for {item}, the price is ₹{opening:,}.",
+                "polite": f"Good day! For {item}, our quoted price is ₹{opening:,}.",
+                "firm": f"For {item}, the fixed rate is ₹{opening:,}.",
+                "skeptical": f"For {item}, it starts at ₹{opening:,} — let's hear your offer.",
+                "impatient": f"Quickly — {item} is ₹{opening:,}.",
+            }
+        opening_line = by_tone.get(tone, by_tone["friendly"])
     elif language_code == "hi-IN":
-        opening_line = (
-            f"{item} के लिए हम ₹{opening:,} दे सकते हैं।"
-            if direction == "earn_more"
-            else f"{item} का ₹{opening:,} लगेगा।"
-        )
+        if direction == "earn_more":
+            by_tone = {
+                "friendly": f"नमस्ते! {item} के लिए हम खुशी से ₹{opening:,} दे सकते हैं।",
+                "polite": f"नमस्ते जी, {item} के लिए हमारा offer ₹{opening:,} है।",
+                "firm": f"{item} के लिए हमारा तय budget ₹{opening:,} है।",
+                "skeptical": f"{item} के लिए हम ₹{opening:,} सोच रहे हैं — आप ज़्यादा क्यों चाहते हैं?",
+                "impatient": f"जल्दी बताएं, {item} का offer ₹{opening:,} है।",
+            }
+        else:
+            by_tone = {
+                "friendly": f"आइए जी! {item} के लिए ₹{opening:,} लगेगा, बताएं क्या सही रहेगा।",
+                "polite": f"नमस्ते जी, {item} की कीमत ₹{opening:,} है।",
+                "firm": f"{item} का rate ₹{opening:,} है, ज़्यादा कम नहीं होगा।",
+                "skeptical": f"{item} का ₹{opening:,} है — पहले बताएं आपका क्या offer है?",
+                "impatient": f"जल्दी बताएं, {item} का ₹{opening:,} लगेगा।",
+            }
+        opening_line = by_tone.get(tone, by_tone["friendly"])
     else:
         opening_line = f"{item}: ₹{opening:,}."
 
@@ -160,6 +184,17 @@ def bounded_price(scenario: Mapping, value: float) -> int:
     if direction == "pay_less":
         return max(limit, min(opening, rounded))
     return min(limit, max(opening, rounded))
+
+
+def _mood_for_tone(scenario: Mapping, patience: int, action: str) -> str:
+    tone = str(scenario.get("tone") or "").lower()
+    if tone in ("friendly", "polite"):
+        if action == "reason":
+            return "friendly" if patience >= 55 else "stubborn"
+        return "friendly" if patience >= 65 else "stubborn"
+    if tone == "impatient":
+        return "annoyed"
+    return "stubborn"
 
 
 def move_toward_limit(scenario: Mapping, price: int, share: float) -> int:
@@ -229,10 +264,10 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
         elif reason not in (None, "none") and reason not in next_state["used_reasons"]:
             next_state["used_reasons"].append(reason)
             next_state["price"] = move_toward_limit(scenario, price, 0.30)
-            next_state["mood"] = "stubborn"
+            next_state["mood"] = _mood_for_tone(scenario, next_state["patience"], "reason")
         elif reason not in (None, "none"):
             next_state["patience"] = max(0, int(next_state["patience"]) - 10)
-            next_state["mood"] = "stubborn"
+            next_state["mood"] = _mood_for_tone(scenario, next_state["patience"], "repeat")
         elif term and term not in next_state["concessions"]:
             if int(next_state["patience"]) >= 25:
                 next_state["concessions"].append(str(term))
@@ -241,14 +276,14 @@ def apply_move(scenario: Mapping, state: Mapping, move: Mapping) -> dict:
                 next_state["patience"] = max(0, int(next_state["patience"]) - 8)
             else:
                 next_state["patience"] = max(0, int(next_state["patience"]) - 5)
-            next_state["mood"] = "stubborn"
+            next_state["mood"] = _mood_for_tone(scenario, next_state["patience"], "term")
         elif term:
             next_state["patience"] = max(0, int(next_state["patience"]) - 10)
-            next_state["mood"] = "stubborn"
+            next_state["mood"] = _mood_for_tone(scenario, next_state["patience"], "repeat")
         elif offer is not None:
             next_state["price"] = move_toward_limit(scenario, price, 0.15)
             next_state["patience"] = max(0, int(next_state["patience"]) - 5)
-            next_state["mood"] = "stubborn"
+            next_state["mood"] = _mood_for_tone(scenario, next_state["patience"], "offer")
         elif had_trick:
             next_state["patience"] = max(0, int(next_state["patience"]) - 5)
 

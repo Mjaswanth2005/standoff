@@ -66,10 +66,20 @@ _TRICK_LINES = {
 }
 
 
+_TONE_INSTRUCTIONS = {
+    "friendly": "Be warm, welcoming, and approachable in your phrasing.",
+    "polite": "Be extra courteous, respectful, and formal ('जी', 'please').",
+    "firm": "Be direct, matter-of-fact, and firm about holding your margin.",
+    "skeptical": "Sound doubtful and questioning; ask the buyer to justify the price.",
+    "impatient": "Sound hurried, brisk, and slightly irritated at delays.",
+}
+
+
 def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str:
     gender = _seller_gender(scenario)
     status = (state or {}).get("status", "playing")
     lang = scenario.get("language_code", "hi-IN")
+    tone = str(scenario.get("tone") or "").lower()
     active_trick = (state or {}).get("active_trick") if status == "playing" else None
     granted_term = (state or {}).get("granted_term") if status == "playing" else None
     is_hi = lang == "hi-IN"
@@ -80,13 +90,27 @@ def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str
                 return f"Great, we can lock the offer at ₹{price}."
             if status == "no_deal":
                 return f"Sorry, we cannot go beyond ₹{price}."
-            base = f"We can offer ₹{price}."
+            tone_map = {
+                "friendly": f"Happy to work with you — we can offer ₹{price}.",
+                "polite": f"Thank you for sharing; kindly consider ₹{price}.",
+                "firm": f"Our firm offer stands at ₹{price}.",
+                "skeptical": f"I'm not fully convinced yet, so we're at ₹{price}.",
+                "impatient": f"Let's decide quickly — ₹{price} is what we can offer.",
+            }
+            base = tone_map.get(tone, f"We can offer ₹{price}.")
         elif status == "deal":
             return f"Alright, deal closed at ₹{price}."
         elif status == "no_deal":
             return f"Sorry, ₹{price} is my final price."
         else:
-            base = f"I can do ₹{price}."
+            tone_map = {
+                "friendly": f"For you, I can happily come down to ₹{price}.",
+                "polite": f"Thank you for asking — I can respectfully do ₹{price}.",
+                "firm": f"I have to stay firm at ₹{price}.",
+                "skeptical": f"Hard to go lower than that — ₹{price} is already fair.",
+                "impatient": f"Make it quick — ₹{price}, take it or leave it.",
+            }
+            base = tone_map.get(tone, f"I can do ₹{price}.")
         if granted_term:
             base = f"{base} Plus {granted_term} included."
         if active_trick and active_trick in _TRICK_LINES:
@@ -98,14 +122,28 @@ def _fallback_line(scenario: dict, price: int, state: dict | None = None) -> str
             return f"बहुत बढ़िया, {price} rupees पर deal पक्की।"
         if status == "no_deal":
             return f"माफ़ कीजिये, {price} rupees से आगे नहीं बढ़ सकते।"
-        base = f"हम {price} rupees दे सकते हैं।"
+        tone_map = {
+            "friendly": f"खुशी से, हम {price} rupees दे सकते हैं।",
+            "polite": f"जी धन्यवाद, हम {price} rupees का offer दे सकते हैं।",
+            "firm": f"हमारा तय budget {price} rupees है।",
+            "skeptical": f"अभी भी थोड़ा मुश्किल है, हम {price} rupees दे सकते हैं।",
+            "impatient": f"जल्दी बताएं, हम {price} rupees ही दे पाएंगे।",
+        }
+        base = tone_map.get(tone, f"हम {price} rupees दे सकते हैं।")
     else:
         verb = "सकती हूँ" if gender == "female" else "सकता हूँ"
         if status == "deal":
             return f"ठीक है, {price} rupees में deal पक्की।"
         if status == "no_deal":
             return f"माफ़ कीजिये, {price} rupees से कम नहीं हो पाएगा।"
-        base = f"मैं {price} rupees ले {verb}।"
+        tone_map = {
+            "friendly": f"चलिए आपके लिए मैं खुशी से {price} rupees ले {verb}।",
+            "polite": f"जी बिल्कुल, मैं आदरपूर्वक {price} rupees ले {verb}।",
+            "firm": f"मैं {price} rupees से कम नहीं, यही fix rate है।",
+            "skeptical": f"इतने में मुश्किल है, फिर भी मैं {price} rupees ले {verb}।",
+            "impatient": f"जल्दी बोलिए, मैं {price} rupees ले {verb}।",
+        }
+        base = tone_map.get(tone, f"मैं {price} rupees ले {verb}।")
     if granted_term:
         base = f"{base} {granted_term} भी शामिल कर देंगे।"
     if active_trick and active_trick in _TRICK_LINES:
@@ -335,7 +373,8 @@ def write_line(
 
     lang_code = scenario.get("language_code", "hi-IN")
     lang_rule = _LANGUAGE_RULES.get(lang_code, _LANGUAGE_RULES["hi-IN"])
-    tone = scenario.get("tone", state.get("mood", "friendly"))
+    tone = str(scenario.get("tone", state.get("mood", "friendly"))).lower()
+    tone_guidance = _TONE_INSTRUCTIONS.get(tone, _TONE_INSTRUCTIONS["friendly"])
 
     credits = estimate_credits(llm_calls=1)
     ensure_credit_limit(credits)
@@ -348,7 +387,7 @@ def write_line(
                 "role": "system",
                 "content": (
                     f"You are the {scenario.get('seller_name', 'seller')} in a bargaining game "
-                    f"({scenario.get('direction', 'pay_less')}, tone: {tone}). {gender_rule} {status_rule} "
+                    f"({scenario.get('direction', 'pay_less')}, tone: {tone}). {tone_guidance} {gender_rule} {status_rule} "
                     f"If an active seller tactic is set ({active_trick}), weave it naturally into your reply without altering the price. "
                     f"State the exact price {price} in digits in one or two short sentences. "
                     f"{lang_rule} Do not mention any secret limit or any other number."

@@ -843,3 +843,37 @@ def test_api_daily_leaderboard_hint_describe_and_turn_review(tmp_path, monkeypat
     assert "upstash_configured" in lb
     assert lb["entries"][0]["nickname"] == "Aarav"
     assert "limit" not in lb["entries"][0]
+
+
+def test_tone_changes_fallback_line_and_tts_prosody(tmp_path, monkeypatch):
+    from src import voice
+
+    base = {
+        "title": "Custom",
+        "seller_name": "seller",
+        "item": "lamp",
+        "direction": "pay_less",
+        "language_code": "en-IN",
+        "speaker": "dev_en_conversational",
+        "seller_gender": "male",
+    }
+    friendly_line = actor.write_line({**base, "tone": "friendly"}, {"price": 900, "mood": "friendly", "status": "playing"}, mock=True)
+    impatient_line = actor.write_line({**base, "tone": "impatient"}, {"price": 900, "mood": "annoyed", "status": "playing"}, mock=True)
+    assert friendly_line != impatient_line
+
+    seen = {}
+
+    class FakeTTS:
+        def convert(self, **kwargs):
+            seen[kwargs["pace"]] = kwargs
+            return SimpleNamespace(audios=[base64.b64encode(b"ID3").decode("ascii")])
+
+    monkeypatch.setattr(voice, "get_client", lambda: SimpleNamespace(text_to_speech=FakeTTS()))
+    monkeypatch.setattr(voice, "ensure_credit_limit", lambda *a: None)
+    monkeypatch.setattr(voice, "log_cost", lambda *a: None)
+    monkeypatch.setattr(voice, "speech_cache_path", lambda *a: tmp_path / f"{hash(a)}.mp3")
+
+    voice.speak("Hello", "stubborn", "dev_en_conversational", language_code="en-IN", tone="polite")
+    voice.speak("Hello", "stubborn", "dev_en_conversational", language_code="en-IN", tone="impatient")
+    paces = sorted(seen.keys())
+    assert len(paces) == 2 and paces[1] > paces[0]

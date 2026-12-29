@@ -122,6 +122,7 @@ export default function HomePage() {
   const [paceMultiplier, setPaceMultiplier] = useState<number>(1.0);
   const [coachLanguage, setCoachLanguage] = useState<string>("en-IN");
   const [ambience, setAmbience] = useState<AmbienceKind>("off");
+  const [ambienceVolume, setAmbienceVolume] = useState<number>(0.65);
   const [strictLocks, setStrictLocks] = useState<boolean>(false);
   const [handsFreeMode, setHandsFreeMode] = useState<boolean>(false);
   const [pressureEnabled, setPressureEnabled] = useState<boolean>(false);
@@ -221,6 +222,10 @@ export default function HomePage() {
       target?: number | null;
       useMock: boolean;
       maxTurnsOverride?: number | null;
+      speakerOverride?: string | null;
+      paceMultiplier?: number;
+      coachLanguage?: string;
+      backupOption?: string;
     }) => {
       stopCoachSpeech();
       setBusy(true);
@@ -242,6 +247,8 @@ export default function HomePage() {
       setSpeakingFeedback(null);
       setPressureLeft(20);
       lastDurationRef.current = null;
+      const effectiveSpeakerOverride =
+        opts.speakerOverride !== undefined ? opts.speakerOverride : speakerOverride;
       try {
         const res = await fetch("/api/game/start", {
           method: "POST",
@@ -251,10 +258,10 @@ export default function HomePage() {
             custom_scenario: opts.custom ?? null,
             target_price: opts.target ?? null,
             mock: opts.useMock,
-            speaker_override: speakerOverride || null,
-            pace_multiplier: paceMultiplier,
-            coach_language: coachLanguage,
-            backup_option: backupOption,
+            speaker_override: effectiveSpeakerOverride || null,
+            pace_multiplier: opts.paceMultiplier ?? paceMultiplier,
+            coach_language: opts.coachLanguage ?? coachLanguage,
+            backup_option: opts.backupOption ?? backupOption,
             max_turns_override: opts.maxTurnsOverride ?? null,
           }),
         });
@@ -764,21 +771,25 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#090A0D] text-[#F5F5F2]">
-      <BackgroundAmbience kind={ambience} />
+      <BackgroundAmbience kind={ambience} volume={ambienceVolume} />
       <CreateScenarioModal
         open={createOpen}
+        ambience={ambience}
+        onChangeAmbience={setAmbience}
         onClose={() => setCreateOpen(false)}
         onStartCustom={(config, target, saveLib) => {
           if (saveLib) {
             setProgressStore(saveCustomScenario(config, target));
           }
+          // Always respect the custom scenario's chosen voice gender (clear any prior Toolkit override).
+          setSpeakerOverride("");
           setCustomConfig(config);
           setFriendChallenge(null);
           setIsDailyRound(false);
           setActiveDrill(null);
           setTargetPrice(target);
           setTargetInput(target ? String(target) : "");
-          startRound({ custom: config, target, useMock: mock });
+          startRound({ custom: config, target, useMock: mock, speakerOverride: "" });
         }}
       />
       <ToolkitModal
@@ -790,20 +801,23 @@ export default function HomePage() {
         paceMultiplier={paceMultiplier}
         coachLanguage={coachLanguage}
         ambience={ambience}
+        ambienceVolume={ambienceVolume}
         savedScenarios={progressSummary.savedScenarios}
         onChangeBackupOption={setBackupOption}
         onChangeSpeakerOverride={setSpeakerOverride}
         onChangePaceMultiplier={setPaceMultiplier}
         onChangeCoachLanguage={setCoachLanguage}
         onChangeAmbience={setAmbience}
+        onChangeAmbienceVolume={setAmbienceVolume}
         onLaunchCustom={(cfg, target) => {
+          setSpeakerOverride("");
           setCustomConfig(cfg);
           setFriendChallenge(null);
           setIsDailyRound(false);
           setActiveDrill(null);
           setTargetPrice(target);
           setTargetInput(target ? String(target) : "");
-          void startRound({ custom: cfg, target, useMock: mock });
+          void startRound({ custom: cfg, target, useMock: mock, speakerOverride: "" });
         }}
         onSaveCustom={(cfg, target) => setProgressStore(saveCustomScenario(cfg, target))}
         onDeleteSaved={(id) => setProgressStore(deleteCustomScenario(id))}
@@ -813,6 +827,10 @@ export default function HomePage() {
             custom: customConfig,
             target: targetPrice,
             useMock: mock,
+            speakerOverride,
+            paceMultiplier,
+            coachLanguage,
+            backupOption,
           })
         }
         onClose={() => setToolkitOpen(false)}
@@ -1144,13 +1162,19 @@ export default function HomePage() {
             onStartDaily={startDailyChallengeRound}
             onOpenCreate={() => setCreateOpen(true)}
             onLaunchSaved={(saved) => {
+              setSpeakerOverride("");
               setCustomConfig(saved.config);
               setFriendChallenge(null);
               setIsDailyRound(false);
               setActiveDrill(null);
               setTargetPrice(saved.targetPrice);
               setTargetInput(saved.targetPrice ? String(saved.targetPrice) : "");
-              void startRound({ custom: saved.config, target: saved.targetPrice, useMock: mock });
+              void startRound({
+                custom: saved.config,
+                target: saved.targetPrice,
+                useMock: mock,
+                speakerOverride: "",
+              });
             }}
             onStartDrill={startMistakeDrill}
             onToggleStrictLocks={() => setStrictLocks((v) => !v)}
